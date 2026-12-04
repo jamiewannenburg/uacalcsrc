@@ -21,7 +21,12 @@ __all__ = [
     "guard_skip",
     "guard_import_skip",
     "pytest_configure",
+    "_skip_reason",
+    "StrictSkipPlugin",
 ]
+
+# Pytest prefixes the user reason in skip longrepr tuples.
+_SKIPPED_PREFIX = "Skipped: "
 
 
 def guard_skip(reason: str) -> None:
@@ -39,25 +44,63 @@ def guard_import_skip(module_name: str, exc: Optional[BaseException] = None) -> 
     pytest.skip(msg, allow_module_level=True)
 
 
+def _skip_reason(report) -> Optional[str]:
+    """Return the skip *reason* only, never a traceback or str(longrepr).
+
+    Pytest records a skipped test as longrepr = (path, lineno, message),
+    where message is typically "Skipped: <reason>". Returns None when a
+    clean reason cannot be extracted, so callers must not treat a dumped
+    exception repr as a skip reason.
+    """
+    longrepr = report.longrepr
+    if isinstance(longrepr, tuple) and len(longrepr) >= 3:
+        text = str(longrepr[2]).strip()
+    elif isinstance(longrepr, str):
+        text = longrepr.strip()
+        # A multi-line string is almost certainly a dumped traceback, not a reason.
+        if "\n" in text:
+            return None
+    else:
+        return None
+    if text.startswith(_SKIPPED_PREFIX):
+        text = text[len(_SKIPPED_PREFIX) :].strip()
+    return text
+
+
 class StrictSkipPlugin:
+    """Fail disallowed guard skips in strict mode; leave expected xfails alone."""
+
+    def __init__(self) -> None:
+        self._converted = 0
+
     @pytest.hookimpl(hookwrapper=True, tryfirst=True)
     def pytest_runtest_makereport(self, item, call):
         outcome = yield
         report = outcome.get_result()
         if not is_strict() or call.when != "call":
             return
-        if report.skipped:
-            reason = _skip_reason(report)
-            if reason and is_guard_skip_reason(reason):
-                report.outcome = "failed"
-                report.longrepr = f"Strict CI: guard skip at runtime: {reason}"
+        # Expected failures are never guard skips, even if the traceback
+        # happens to contain a guard substring such as "missing".
+        if getattr(report, "wasxfail", None):
+            return
+        if not report.skipped:
+            return
+        reason = _skip_reason(report)
+        if reason is None:
+            return
+        if is_guard_skip_reason(reason):
+            report.outcome = "failed"
+            if hasattr(report, "wasxfail"):
+                del report.wasxfail
+            report.longrepr = f"Strict CI: guard skip at runtime: {reason}"
+            self._converted += 1
 
-
-def _skip_reason(report) -> str:
-    longrepr = report.longrepr
-    if isinstance(longrepr, tuple) and len(longrepr) >= 3:
-        return str(longrepr[2])
-    return str(longrepr or "")
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_sessionfinish(self, session, exitstatus):
+        # Safety net: a converted skip must fail the process. Clearing
+        # wasxfail is the main fix; this catches a leftover 0 exit status.
+        if self._converted and exitstatus in (0, pytest.ExitCode.OK):
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def pytest_configure(config) -> None:
