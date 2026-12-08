@@ -286,8 +286,15 @@ if __name__=="__main__":
                     
     # rename them into something more reasonable
     import glob
+    def _algebra_file_sort_key(path):
+        base = os.path.basename(path)
+        m = re.match(r"C-(\d+)-(\d+)\.ua$", base, re.I)
+        if m:
+            return (int(m.group(1)), int(m.group(2)))
+        return (0, base)
+
     for n in range(min_cardinality,max_cardinality+1):
-        paths = sorted(glob.glob(dir+r'/C-'+str(n)+r'-*.ua'),  key=os.path.getmtime)
+        paths = sorted(glob.glob(dir+r'/C-'+str(n)+r'-*.ua'), key=_algebra_file_sort_key)
 
         old_algs = []
         for path in paths:
