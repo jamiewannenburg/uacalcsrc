@@ -1,19 +1,28 @@
 """
-UACalc Python Package
+UACalc — Pythonic universal algebra on top of the Rust core.
 
-This package provides Python bindings for the Universal Algebra Calculator (UACalc).
+Import :mod:`uacalc_lib` directly when you need the low-level binding surface
+(for example :mod:`org.uacalc` shims). The public :mod:`uacalc` package grows
+phase by phase; see ``docs/python_api_design.md``.
 """
 
-try:
-    import uacalc_lib
-except ImportError:
-    raise ImportError(
-        "uacalc_lib module not found. Please ensure the Rust extension module is built and installed."
-    )
-
-# Re-export all modules from uacalc_lib
-from uacalc_lib import *
+from uacalc.errors import (
+    LimitError,
+    MemoryLimitError,
+    SizeLimitError,
+    TimeLimitError,
+    UACalcError,
+)
 
 __version__ = "0.1.1"
 __author__ = "UACalc Contributors"
 __license__ = "MIT"
+
+__all__ = [
+    "LimitError",
+    "MemoryLimitError",
+    "SizeLimitError",
+    "TimeLimitError",
+    "UACalcError",
+    "__version__",
+]
