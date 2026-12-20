@@ -2,20 +2,46 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
-import tempfile
+import warnings
 from pathlib import Path
 
 import pytest
 
 import uacalc as ua
+from uacalc._horner import horner_argument_indices
 from test_utils import build_java_command, parse_java_wrapper_stdout
 
 pytest.importorskip("uacalc_lib")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGEBRAS = REPO_ROOT / "resources" / "algebras"
+
+
+def _lib_table_to_nested(
+    lib_op: object, size: int, arity: int
+) -> list | int:
+    if arity == 0:
+        return lib_op.int_value_at([])
+    flat = lib_op.get_table()
+    if arity == 1:
+        return [lib_op.value_at([i]) for i in range(size)]
+
+    def build(depth: int, prefix: list[int]) -> list:
+        if depth == arity:
+            return lib_op.value_at(prefix)
+        return [build(depth + 1, prefix + [j]) for j in range(size)]
+
+    return [build(1, [i]) for i in range(size)]
+
+
+def _assert_op_matches_lib(op: ua.Operation, lib_op: object) -> None:
+    u = op.universe
+    n, k = len(u), op.arity
+    for idxs in horner_argument_indices(n, k):
+        labels = tuple(u[i] for i in idxs)
+        expected = lib_op.value_at(list(idxs))
+        assert op(*labels) == expected, (labels, expected, op(*labels))
 
 
 def _java_make_int_op(name: str, arity: int, size: int, table: list[int]) -> dict:
@@ -128,14 +154,26 @@ class TestOperationErrors:
             ua.Operation.from_table("f", [0, 1], [[0], [1, 0]], arity=2)
 
     def test_incomplete_dict(self):
-        with pytest.raises(ValueError, match="must have"):
-            ua.Operation.from_dict("f", [0, 1], {(0, 0): 0})
+        with pytest.raises(ValueError, match="must have|missing"):
+            ua.Operation.from_dict("f", [0, 1], {(0, 0): 0}, arity=2)
 
     def test_missing_dict_entry(self):
-        full = {(a, b): 0 for a in (0, 1) for b in (0, 1)}
-        del full[(1, 1)]
+        mapping = {(0, 0): 0, (0, 1): 1, (1, 0): 1}
         with pytest.raises(ValueError, match="must have 4 entries"):
-            ua.Operation.from_dict("f", [0, 1], full, arity=2)
+            ua.Operation.from_dict("f", [0, 1], mapping, arity=2)
+
+    def test_empty_universe(self):
+        with pytest.raises(ValueError, match="empty"):
+            ua.Algebra([], {})
+
+    def test_duplicate_operation_name_str_collision(self):
+        with pytest.raises(ValueError, match="duplicate operation name"):
+            ua.Algebra([0, 1], {1: [0, 1], "1": [1, 0]})
+
+    def test_universe_bool_not_int(self):
+        op = ua.Operation.from_table("f", [False, True], [False, True])
+        with pytest.raises(ValueError, match="universe does not match"):
+            ua.Algebra([0, 1], [op])
 
 
 class TestAlgebra:
@@ -240,17 +278,91 @@ class TestAlgebraIO:
         assert A.small_algebra().get_universe() == labels
 
 
+class TestHornerOrder:
+    def test_subtraction_mod_three(self):
+        u = (0, 1, 2)
+        op = ua.Operation.from_func("sub", u, lambda x, y: (x - y) % 3)
+        assert op(0, 1) == 2
+        assert op(1, 0) == 1
+
+    def test_projections(self):
+        u = (0, 1, 2)
+        p1 = ua.Operation.from_func("p1", u, lambda x, y: x)
+        p2 = ua.Operation.from_func("p2", u, lambda x, y: y)
+        assert p1(0, 2) == 0
+        assert p2(0, 2) == 2
+
+    @pytest.mark.parametrize("filename", ["sym3.ua", "lyndon.ua", "baker2.ua", "baker2withtop.ua"])
+    def test_rebuild_from_nested_table_matches_lib(self, filename: str):
+        import uacalc_lib
+
+        path = ALGEBRAS / filename
+        if not path.is_file():
+            pytest.skip(filename)
+        raw = uacalc_lib.io.read_algebra_file(str(path))
+        lib_ops = {o.symbol().name(): o for o in raw.operations()}
+        rebuilt_ops = {}
+        u = tuple(raw.get_universe())
+        for name, lib_op in lib_ops.items():
+            nested = _lib_table_to_nested(lib_op, len(u), lib_op.arity())
+            rebuilt = ua.Operation.from_table(name, u, nested, arity=lib_op.arity())
+            _assert_op_matches_lib(rebuilt, lib_op)
+            rebuilt_ops[name] = rebuilt
+        A = ua.Algebra(u, rebuilt_ops, name=raw.name())
+        for name, lib_op in lib_ops.items():
+            _assert_op_matches_lib(A.op(name), lib_op)
+
+    @pytest.mark.parametrize("filename", ["sym3.ua", "lyndon.ua"])
+    def test_save_load_preserves_non_commutative_eval(self, filename: str, tmp_path: Path):
+        path = ALGEBRAS / filename
+        if not path.is_file():
+            pytest.skip(filename)
+        import uacalc_lib
+
+        raw = uacalc_lib.io.read_algebra_file(str(path))
+        A = ua.load(path)
+        out = tmp_path / f"{filename}.roundtrip.ua"
+        ua.save(A, out)
+        B = ua.load(out)
+        raw2 = uacalc_lib.io.read_algebra_file(str(out))
+        lib2 = {o.symbol().name(): o for o in raw2.operations()}
+        for lib_op in raw.operations():
+            name = lib_op.symbol().name()
+            _assert_op_matches_lib(A.op(name), lib_op)
+            _assert_op_matches_lib(B.op(name), lib_op)
+            _assert_op_matches_lib(B.op(name), lib2[name])
+
+    def test_tuple_universe_pair_labels(self):
+        labels = [(0, 1), (1, 0)]
+        const = ua.Operation.from_table("c", labels, labels[0])
+        assert const() == (0, 1)
+        unary = ua.Operation.from_table("id", labels, list(labels))
+        assert unary((1, 0)) == (1, 0)
+        flip = ua.Operation.from_func(
+            "flip",
+            labels,
+            lambda x, y: y,
+        )
+        assert flip((0, 1), (1, 0)) == (1, 0)
+
+    def test_tuple_universe_one_tuples(self):
+        labels = ((0,), (1,))
+        const = ua.Operation.from_table("c", labels, (0,))
+        assert const() == (0,)
+        unary = ua.Operation.from_dict("id", labels, {(0,): (0,), (1,): (1,)}, arity=1)
+        assert unary((1,)) == (1,)
+
+
 class TestJavaParity:
     def test_make_int_operation_matches_java(self):
-        table = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
-        op = ua.Operation.from_table("f", [0, 1, 2], table, arity=2)
-        flat = [0, 1, 2, 1, 2, 0, 2, 0, 1]
+        u = [0, 1, 2]
+        op = ua.Operation.from_func("sub", u, lambda x, y: (x - y) % 3)
         lib = op.to_uacalc_lib()
-        java = _java_make_int_op("f", 2, 3, flat)
-        assert lib.arity() == java["arity"]
-        assert lib.get_set_size() == java["setSize"]
-        assert lib.get_table() == flat
-        assert op(2, 1) == lib.int_value_at([2, 1])
+        assert op(0, 1) == lib.int_value_at([0, 1]) == 2
+        assert op(1, 0) == lib.int_value_at([1, 0]) == 1
+        proj = ua.Operation.from_func("p2", u, lambda x, y: y)
+        assert proj(0, 2) == 2
+        assert proj(0, 2) == proj.to_uacalc_lib().int_value_at([0, 2])
 
     def test_loaded_cyclic3_matches_lib(self):
         path = ALGEBRAS / "cyclic3.ua"

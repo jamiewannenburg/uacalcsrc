@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Sequence
-from typing import Any, TypeVar
-
-_K = TypeVar("_K", bound=Hashable)
+from collections.abc import Sequence
+from typing import Any
 
 
 def validate_universe(universe: Sequence[Any]) -> tuple[Any, ...]:
@@ -28,6 +26,8 @@ def validate_universe(universe: Sequence[Any]) -> tuple[Any, ...]:
             raise ValueError(f"duplicate universe element: {item!r}")
         seen.add(item)
         labels.append(item)
+    if not labels:
+        raise ValueError("universe must not be empty")
     return tuple(labels)
 
 
@@ -35,6 +35,18 @@ def label_index_map(universe: Sequence[Any]) -> dict[Any, int]:
     """Map each universe label to its dense index in universe order."""
     u = validate_universe(universe)
     return {label: i for i, label in enumerate(u)}
+
+
+def universes_equal(
+    left: Sequence[Any],
+    right: Sequence[Any],
+) -> bool:
+    """Exact universe equality including label types (``bool`` is not ``int``)."""
+    if len(left) != len(right):
+        return False
+    return all(
+        type(a) is type(b) and a == b for a, b in zip(left, right, strict=True)
+    )
 
 
 def require_in_universe(
@@ -46,5 +58,7 @@ def require_in_universe(
     """Return the index for ``value`` or raise ``ValueError``."""
     try:
         return index[value]
+    except TypeError as exc:
+        raise ValueError(f"{what} must be a hashable universe label") from exc
     except KeyError as exc:
         raise ValueError(f"{what} {value!r} is not in the universe") from exc

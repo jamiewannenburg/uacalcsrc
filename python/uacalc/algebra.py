@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from uacalc._bridge import lib_call
-from uacalc._universe import label_index_map, validate_universe
+from uacalc._universe import label_index_map, universes_equal, validate_universe
 from uacalc.operation import Operation
+
+__all__ = ["Algebra", "load", "save"]
 
 _BASIC_ALGEBRA: Any = None
 
@@ -22,34 +25,36 @@ def _basic_algebra_type():
     return _BASIC_ALGEBRA
 
 
-def _coerce_operation(
-    name: str,
-    spec: Any,
-    universe: tuple[Any, ...],
-    *,
-    index: dict[Any, int] | None = None,
-) -> Operation:
-    if isinstance(spec, Operation):
-        if spec.universe != universe:
-            raise ValueError(
-                f"operation {name!r} universe does not match algebra universe"
-            )
-        if spec.name != name:
-            raise ValueError(
-                f"operation name {spec.name!r} does not match dict key {name!r}"
-            )
-        return spec
-    if callable(spec):
-        return Operation.from_func(name, universe, spec, index=index)
-    if isinstance(spec, Mapping):
-        return Operation.from_dict(name, universe, spec, index=index)
-    return Operation.from_table(name, universe, spec, index=index)
+def _is_default_int_universe(universe: tuple[Any, ...]) -> bool:
+    return all(type(x) is int and x == i for i, x in enumerate(universe))
 
 
 class Algebra:
     """A finitary algebra on a fixed universe."""
 
     __slots__ = ("_name", "_universe", "_operations", "_raw")
+
+    @classmethod
+    def _assemble(
+        cls,
+        universe: tuple[Any, ...],
+        op_map: dict[str, Operation],
+        *,
+        name: str | None,
+        raw: Any | None = None,
+    ) -> Algebra:
+        alg = cls.__new__(cls)
+        alg._universe = universe
+        alg._name = name
+        alg._operations = op_map
+        if raw is None:
+            BasicAlgebra = _basic_algebra_type()
+            lib_ops = [op.to_uacalc_lib() for op in op_map.values()]
+            alg_name = name if name is not None else ""
+            alg._raw = BasicAlgebra(alg_name, list(universe), lib_ops)
+        else:
+            alg._raw = raw
+        return alg
 
     def __init__(
         self,
@@ -58,21 +63,25 @@ class Algebra:
         *,
         name: str | None = None,
     ) -> None:
-        self._universe = validate_universe(universe)
-        self._name = name
-        shared_index = label_index_map(self._universe)
+        u = validate_universe(universe)
+        shared_index = label_index_map(u)
 
         op_map: dict[str, Operation] = {}
+        name_slots: set[str] = set()
         if isinstance(ops, Mapping):
             for op_name, spec in ops.items():
-                op_map[str(op_name)] = _coerce_operation(
-                    str(op_name), spec, self._universe, index=shared_index
+                str_name = str(op_name)
+                if str_name in name_slots:
+                    raise ValueError(f"duplicate operation name {str_name!r}")
+                name_slots.add(str_name)
+                op_map[str_name] = Operation._from_spec(
+                    str_name, u, spec, index=shared_index
                 )
         else:
             for item in ops:
                 if not isinstance(item, Operation):
                     raise TypeError("ops sequence entries must be Operation instances")
-                if item.universe != self._universe:
+                if not universes_equal(item.universe, u):
                     raise ValueError(
                         f"operation {item.name!r} universe does not match algebra universe"
                     )
@@ -80,11 +89,11 @@ class Algebra:
                     raise ValueError(f"duplicate operation name {item.name!r}")
                 op_map[item.name] = item
 
-        self._operations = op_map
-        BasicAlgebra = _basic_algebra_type()
-        lib_ops = [op.to_uacalc_lib() for op in self._operations.values()]
-        alg_name = name if name is not None else ""
-        self._raw = BasicAlgebra(alg_name, list(self._universe), lib_ops)
+        assembled = Algebra._assemble(u, op_map, name=name)
+        self._universe = assembled._universe
+        self._name = assembled._name
+        self._operations = assembled._operations
+        self._raw = assembled._raw
 
     @property
     def name(self) -> str | None:
@@ -127,9 +136,9 @@ class Algebra:
             u = raw_u
         else:
             u = validate_universe(universe)
-            if u != raw_u:
+            if not universes_equal(u, raw_u):
                 raise ValueError(
-                    "universe must match the lib algebra universe (same labels and order)"
+                    "universe must match the lib algebra universe (same labels, order, and types)"
                 )
         index = label_index_map(u)
         op_map: dict[str, Operation] = {}
@@ -140,13 +149,13 @@ class Algebra:
                 raise ValueError(f"duplicate operation name {op_name!r} from lib algebra")
             op_map[op_name] = Operation._from_lib(op_name, u, index, lib_op)
 
-        alg = cls.__new__(cls)
-        alg._universe = u
         raw_name = raw.name()
-        alg._name = raw_name if raw_name else None
-        alg._operations = op_map
-        alg._raw = raw
-        return alg
+        return cls._assemble(
+            u,
+            op_map,
+            name=raw_name if raw_name else None,
+            raw=raw,
+        )
 
     @classmethod
     def load(cls, path: str | Path) -> Algebra:
@@ -159,6 +168,14 @@ class Algebra:
     def save(self, path: str | Path) -> None:
         from uacalc._bridge import get_lib
 
+        if not _is_default_int_universe(self._universe):
+            warnings.warn(
+                "Saving algebras whose universe is not 0,..,n-1 may not round-trip "
+                "through .ua files on all UACalc readers; universe labels are written "
+                "when supported, but prefer integer default universes for portable files.",
+                UserWarning,
+                stacklevel=2,
+            )
         write_xml = get_lib().io.AlgebraWriter.write_algebra_xml_to_file
         lib_call(write_xml, self._raw, str(path))
 
