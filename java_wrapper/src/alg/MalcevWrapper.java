@@ -10,6 +10,7 @@ import java.util.*;
 import org.uacalc.alg.*;
 import org.uacalc.terms.*;
 import org.uacalc.io.*;
+import org.uacalc.ui.tm.ProgressReport;
 import java_wrapper.src.WrapperBase;
 
 /**
@@ -811,7 +812,8 @@ public class MalcevWrapper extends WrapperBase {
         String algebraPath = getRequiredArg(options, "algebra");
         
         SmallAlgebra alg = loadAlgebra(algebraPath);
-        List<Term> terms = Malcev.gummTerms(alg, null);
+        // The no-arg Java overload NPEs on a null ProgressReport; pass a live report.
+        List<Term> terms = Malcev.gummTerms(alg, new ProgressReport());
         
         Map<String, Object> result = new HashMap<>();
         result.put("command", "gumm_terms");

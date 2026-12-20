@@ -216,6 +216,7 @@ java_cli_wrapper_index:
   org.uacalc.ui.tm.ProgressReport:
     - CloserTimingWrapper
     - FreeAlgebraWrapper
+    - MalcevWrapper
   org.uacalc.util.ArrayIncrementor:
     - ArrayIncrementorWrapper
     - PermutationGeneratorWrapper
@@ -7001,6 +7002,7 @@ types:
     java_cli_wrappers:
       - CloserTimingWrapper
       - FreeAlgebraWrapper
+      - MalcevWrapper
     python_org_shim_directory_exists: false
     rust_uacalc_lib_submodule_hint: ui
   org.uacalc.ui.tm.ProgressState:

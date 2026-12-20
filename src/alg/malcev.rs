@@ -1425,8 +1425,8 @@ fn hagemann_mitschke_level_path(
     None
 }
 
-/// Helper function to find a Gumm path from g0 to g2.
-/// Similar to jonsson_level_path but checks for firstOne elements.
+/// Java `Malcev.gummLevelPath`: path from `g0` toward `g2` using middle-zero
+/// and first-one triples. Path reconstruction matches the Java source.
 fn gumm_level_path(
     middle_zero: &[IntArray],
     first_one: &[IntArray],
@@ -1435,11 +1435,9 @@ fn gumm_level_path(
 ) -> Option<Vec<IntArray>> {
     use crate::util::int_array::IntArrayTrait;
     use std::collections::HashMap as StdHashMap;
-    
-    // Build equivalence classes for middleZero: classes0 groups by first coordinate, classes2 by third coordinate
+
     let mut classes0: StdHashMap<i32, Vec<IntArray>> = StdHashMap::new();
     let mut classes2: StdHashMap<i32, Vec<IntArray>> = StdHashMap::new();
-    
     for ia in middle_zero.iter() {
         if let Some(v0) = ia.get(0) {
             classes0.entry(v0).or_insert_with(Vec::new).push(ia.clone());
@@ -1448,133 +1446,66 @@ fn gumm_level_path(
             classes2.entry(v2).or_insert_with(Vec::new).push(ia.clone());
         }
     }
-    
-    // Build equivalence classes for firstOne: classes1 groups by third coordinate
+
     let mut classes1: StdHashMap<i32, Vec<IntArray>> = StdHashMap::new();
     for ia in first_one.iter() {
         if let Some(v2) = ia.get(2) {
             classes1.entry(v2).or_insert_with(Vec::new).push(ia.clone());
         }
     }
-    
-    let mut levels: Vec<Vec<IntArray>> = Vec::new();
+
     let mut parent_map: StdHashMap<IntArray, Option<IntArray>> = StdHashMap::new();
     let mut current_level = vec![g0.clone()];
     parent_map.insert(g0.clone(), None);
-    levels.push(current_level.clone());
-    
+
     let mut even = false;
-    
     loop {
         even = !even;
         let mut next_level = Vec::new();
-        
+
         for ia in &current_level {
             let eqclass = if even {
                 ia.get(0).and_then(|v0| classes0.get(&v0))
             } else {
                 ia.get(2).and_then(|v2| classes2.get(&v2))
             };
-            
-            if let Some(class) = eqclass {
-                for ia2 in class {
-                    if !parent_map.contains_key(ia2) {
-                        parent_map.insert(ia2.clone(), Some(ia.clone()));
-                        next_level.push(ia2.clone());
-                    }
-                    
-                    // Check if ia2 has a corresponding element in firstOne
-                    if let Some(v2) = ia2.get(2) {
-                        if let Some(first_one_class) = classes1.get(&v2) {
-                            // Found a path! Construct it
-                            // The path must connect to g2 through first_one elements
-                            // If g2 is in the first_one_class, use it; otherwise use the first element
-                            let mut p = first_one_class[0].clone();
-                            if first_one_class.contains(g2) {
-                                p = g2.clone();
-                            }
-                            
-                            let mut path = Vec::new();
-                            // If ia2 is not in first_one_class, add p (the first_one element)
-                            // If ia2 is in first_one_class, we still need to ensure we can reach g2
-                            if !first_one_class.contains(ia2) {
-                                path.push(p.clone());
-                            } else {
-                                // ia2 is already in first_one_class
-                                // If g2 is in the class, we should use g2; otherwise the path might be invalid
-                                if first_one_class.contains(g2) {
-                                    // Use g2 instead of ia2 if possible
-                                    path.push(g2.clone());
-                                } else {
-                                    // ia2 is in first_one but g2 is not - this might not be a valid path
-                                    // But we'll continue to see if it works
-                                    path.push(ia2.clone());
-                                }
-                            }
-                            // Always add ia2 if it's not already added (when g2 was used)
-                            if !path.contains(ia2) {
-                                path.push(ia2.clone());
-                            }
-                            
-                            // Reconstruct path back to g0
-                            let mut current = parent_map.get(ia2).and_then(|x| x.clone());
-                            while let Some(prev) = current {
-                                path.push(prev.clone());
-                                if prev == *g0 {
-                                    break;
-                                }
-                                current = parent_map.get(&prev).and_then(|x| x.clone());
-                            }
-                            // Ensure g0 is in the path (it should be, but verify)
-                            if !path.contains(g0) {
-                                // If g0 is not in the path, something is wrong - return None
-                                return None;
-                            }
-                            path.reverse();
-                            
-                            // The path should end with g2 or an element that can reach g2 through first_one
-                            // If the path doesn't end with g2, it might not be a valid Gumm path
-                            // Check if the last element is g2 or if g2 is in the first_one_class for the last element
-                            let last = path.last();
-                            if let Some(last_elem) = last {
-                                if *last_elem != *g2 {
-                                    // The path doesn't end with g2
-                                    // Check if we can reach g2 from the last element
-                                    if let Some(v2) = last_elem.get(2) {
-                                        if let Some(first_one_class) = classes1.get(&v2) {
-                                            if first_one_class.contains(g2) {
-                                                // We can reach g2, but the path should include it
-                                                // For now, we'll accept paths that can reach g2
-                                                // But this might be the issue - Java might require g2 to be in the path
-                                            } else {
-                                                // Cannot reach g2 from the last element - invalid path
-                                                return None;
-                                            }
-                                        } else {
-                                            // Last element is not in first_one - might be invalid
-                                            return None;
-                                        }
-                                    } else {
-                                        // Last element has no third coordinate - invalid
-                                        return None;
-                                    }
-                                }
-                            }
-                            
-                            return Some(path);
+            let Some(class) = eqclass else {
+                continue;
+            };
+            for ia2 in class {
+                if !parent_map.contains_key(ia2) {
+                    parent_map.insert(ia2.clone(), Some(ia.clone()));
+                    next_level.push(ia2.clone());
+                }
+                if let Some(v2) = ia2.get(2) {
+                    if let Some(first_class) = classes1.get(&v2) {
+                        let mut p = first_class[0].clone();
+                        if first_class.contains(g2) {
+                            p = g2.clone();
                         }
+                        let mut path = Vec::new();
+                        if !first_class.contains(ia2) {
+                            path.push(p);
+                        }
+                        path.push(ia2.clone());
+                        let mut current = parent_map.get(ia2).and_then(|x| x.clone());
+                        while let Some(prev) = current {
+                            path.push(prev.clone());
+                            current = parent_map.get(&prev).and_then(|x| x.clone());
+                        }
+                        path.reverse();
+                        return Some(path);
                     }
                 }
             }
         }
-        
+
         if next_level.is_empty() {
             break;
         }
-        levels.push(next_level.clone());
         current_level = next_level;
     }
-    
+
     None
 }
 
@@ -4213,74 +4144,9 @@ pub fn gumm_level_path_pub(
     let first = vecs_to_ias(first_one)?;
     let g0 = ia_from_vec(g0)?;
     let g2 = ia_from_vec(g2)?;
-
-    let mut classes0: HashMap<i32, Vec<IntArray>> = HashMap::new();
-    let mut classes2: HashMap<i32, Vec<IntArray>> = HashMap::new();
-    for ia in &middle {
-        if let Some(v0) = ia.get(0) {
-            classes0.entry(v0).or_default().push(ia.clone());
-        }
-        if let Some(v2) = ia.get(2) {
-            classes2.entry(v2).or_default().push(ia.clone());
-        }
-    }
-    let mut classes1: HashMap<i32, Vec<IntArray>> = HashMap::new();
-    for ia in &first {
-        if let Some(v2) = ia.get(2) {
-            classes1.entry(v2).or_default().push(ia.clone());
-        }
-    }
-
-    let mut parent_map: HashMap<IntArray, Option<IntArray>> = HashMap::new();
-    let mut current_level = vec![g0.clone()];
-    parent_map.insert(g0.clone(), None);
-    let mut even = false;
-
-    loop {
-        even = !even;
-        let mut next_level = Vec::new();
-        for ia in &current_level {
-            let eqclass = if even {
-                ia.get(0).and_then(|v0| classes0.get(&v0))
-            } else {
-                ia.get(2).and_then(|v2| classes2.get(&v2))
-            };
-            let Some(class) = eqclass else {
-                continue;
-            };
-            for ia2 in class {
-                if !parent_map.contains_key(ia2) {
-                    parent_map.insert(ia2.clone(), Some(ia.clone()));
-                    next_level.push(ia2.clone());
-                }
-                if let Some(v2) = ia2.get(2) {
-                    if let Some(first_class) = classes1.get(&v2) {
-                        let mut p = first_class[0].clone();
-                        if first_class.contains(&g2) {
-                            p = g2.clone();
-                        }
-                        let mut path = Vec::new();
-                        if !first_class.contains(ia2) {
-                            path.push(p);
-                        }
-                        path.push(ia2.clone());
-                        let mut cur = parent_map.get(ia2).cloned().flatten();
-                        while let Some(prev) = cur {
-                            path.push(prev.clone());
-                            cur = parent_map.get(&prev).cloned().flatten();
-                        }
-                        path.reverse();
-                        return Ok(Some(path.iter().map(ia_to_vec).collect()));
-                    }
-                }
-            }
-        }
-        if next_level.is_empty() {
-            break;
-        }
-        current_level = next_level;
-    }
-    Ok(None)
+    Ok(gumm_level_path(&middle, &first, &g0, &g2).map(|path| {
+        path.iter().map(ia_to_vec).collect()
+    }))
 }
 
 /// Java `Malcev.hagemannMitschkeLevelPath`.
@@ -4685,6 +4551,42 @@ mod tests {
         let mut alg = load_test_algebra("cyclic2").expect("resources/algebras/cyclic2.ua");
         let bounds = type_set_idempotent(&mut alg).expect("type_set_idempotent");
         assert_eq!(bounds, vec![BTreeSet::from([2]), BTreeSet::from([2])]);
+    }
+
+    #[test]
+    fn gumm_terms_match_java_on_groups_and_lattices() {
+        // Java Malcev.gummTerms with a ProgressReport:
+        // C2 -> [x, +(x,+(y,z))], C3 -> [x, +(+(x,y),+(y,z))].
+        let cases = [
+            ("cyclic2", Some(vec!["x", "+(x,+(y,z))"])),
+            ("cyclic3", Some(vec!["x", "+(+(x,y),+(y,z))"])),
+            (
+                "lat2",
+                Some(vec!["x", "join(meet(x,y),join(meet(x,z),meet(y,z)))", "z"]),
+            ),
+            (
+                "n5",
+                Some(vec!["x", "join(meet(x,y),join(meet(x,z),meet(y,z)))", "z"]),
+            ),
+            (
+                "baker2",
+                Some(vec!["x", "bak(x,y,z)", "bak(x,z,z)", "bak(z,x,y)", "z"]),
+            ),
+        ];
+        for (name, expected) in cases {
+            let alg = load_test_algebra(name).unwrap_or_else(|| panic!("{name}.ua"));
+            let got = gumm_terms(&alg).expect("gumm_terms");
+            let strings = got.map(|terms| {
+                terms
+                    .iter()
+                    .map(|t| t.to_string().replace(' ', ""))
+                    .collect::<Vec<_>>()
+            });
+            let expected = expected.map(|terms| {
+                terms.into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
+            });
+            assert_eq!(strings, expected, "gumm_terms({name})");
+        }
     }
 
     #[test]

@@ -27,6 +27,18 @@ from uacalc.errors import (
 )
 from . import limits
 from uacalc.operation import Operation
+from uacalc.terms import (
+    Eq,
+    Equation,
+    SymbolicOperation,
+    Term,
+    op,
+    parse_eq,
+    parse_term,
+    term_ops,
+    vars,
+)
+from uacalc import malcev
 
 __version__ = "0.1.1"
 __author__ = "UACalc Contributors"
@@ -34,11 +46,15 @@ __license__ = "MIT"
 
 __all__ = [
     "Algebra",
+    "Eq",
+    "Equation",
     "FreeAlgebra",
     "LimitError",
     "MemoryLimitError",
     "Operation",
     "SizeLimitError",
+    "SymbolicOperation",
+    "Term",
     "TimeLimitError",
     "UACalcError",
     "__version__",
@@ -47,6 +63,10 @@ __all__ = [
     "homomorphic_image",
     "limits",
     "load",
+    "malcev",
+    "op",
+    "parse_eq",
+    "parse_term",
     "power",
     "product",
     "quotient",
@@ -54,4 +74,6 @@ __all__ = [
     "save",
     "subalgebra",
     "subdirect_product",
+    "term_ops",
+    "vars",
 ]

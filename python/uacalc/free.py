@@ -16,6 +16,7 @@ from uacalc.constructions import _algebra_from_basic, _require_algebra
 from uacalc.errors import UACalcError
 from uacalc.limits import _UNSET, call_limits
 from uacalc.operation import Operation
+from uacalc.terms import Eq, Term
 
 __all__ = [
     "FreeAlgebra",
@@ -50,8 +51,12 @@ def _as_free_label(element: Any) -> Any:
     return _freeze_label(element)
 
 
-def _term_string(term: Any) -> str:
-    return str(term)
+def _as_term(term: Any) -> Term:
+    if isinstance(term, Term):
+        return term
+    if isinstance(term, str):
+        return Term.parse(term)
+    return Term._from_lib(term)
 
 
 class FreeAlgebra(Algebra):
@@ -73,7 +78,7 @@ class FreeAlgebra(Algebra):
         "_free_raw",
         "_make_universe",
         "_num_gens",
-        "_term_strings",
+        "_terms",
         "_thin_generators",
     )
 
@@ -124,12 +129,12 @@ class FreeAlgebra(Algebra):
     def generators(self) -> tuple[Any, ...]:
         return tuple(_as_free_label(gen) for gen in lib_call(self._free_raw.generators))
 
-    def terms(self) -> tuple[str, ...]:
+    def terms(self) -> tuple[Term, ...]:
         """UACalc term for each universe element, in universe order."""
         self._ensure_computed()
-        return self._term_strings
+        return self._terms
 
-    def term_of(self, element: Any) -> str:
+    def term_of(self, element: Any) -> Term:
         """Return the UACalc term that represents ``element``."""
         self._ensure_computed()
         label = _as_free_label(element)
@@ -137,28 +142,28 @@ class FreeAlgebra(Algebra):
             index = self._universe.index(label)
         except ValueError as exc:
             raise ValueError(f"{element!r} is not an element of this free algebra") from exc
-        return self._term_strings[index]
+        return self._terms[index]
 
     def element_of_term(self, term: Any) -> Any:
-        """Return the universe element represented by a UACalc term string."""
+        """Return the universe element represented by a UACalc term."""
         self._ensure_computed()
-        text = str(term)
+        wanted = _as_term(term)
         try:
-            index = self._term_strings.index(text)
+            index = self._terms.index(wanted)
         except ValueError as exc:
-            raise ValueError(f"no free-algebra element for term {text!r}") from exc
+            raise ValueError(f"no free-algebra element for term {wanted!s}") from exc
         return self._universe[index]
 
-    def id_terms(self) -> tuple[str, ...]:
+    def id_terms(self) -> tuple[Term, ...]:
         """Idempotent terms of this free algebra (Java ``getIdempotentTerms``)."""
         self._ensure_computed()
         terms = lib_call(self._free_raw.get_idempotent_terms)
-        return tuple(_term_string(term) for term in terms)
+        return tuple(Term._from_lib(term) for term in terms)
 
-    def variables(self) -> tuple[str, ...]:
-        """Variable names for the free generators, in generator order."""
+    def variables(self) -> tuple[Term, ...]:
+        """Variables for the free generators, in generator order."""
         raw_vars = lib_call(self._free_raw.get_variables)
-        return tuple(str(var) for var in raw_vars)
+        return tuple(Term._from_lib(var) for var in raw_vars)
 
     def compute_universe(self) -> FreeAlgebra:
         """Compute a deferred universe (Java ``makeUniverse``) and return ``self``."""
@@ -182,7 +187,7 @@ class FreeAlgebra(Algebra):
         self._name = filled._name
         self._operations = filled._operations
         self._raw = filled._raw
-        self._term_strings = filled._term_strings
+        self._terms = filled._terms
         self._make_universe = True
 
     def __repr__(self) -> str:
@@ -242,15 +247,15 @@ def _wrap_free_algebra(
             labels,
             name=name if name is not None else (raw.name() or None),
         )
-        term_strings = tuple(_term_string(term) for term in lib_call(raw.get_terms))
-        if len(term_strings) != len(labels):
+        terms = tuple(Term._from_lib(term) for term in lib_call(raw.get_terms))
+        if len(terms) != len(labels):
             raise UACalcError(
                 "free algebra term list length does not match the universe"
             )
     else:
         labels = ()
         wrapped = None
-        term_strings = ()
+        terms = ()
 
     free = FreeAlgebra.__new__(FreeAlgebra)
     if wrapped is None:
@@ -266,7 +271,7 @@ def _wrap_free_algebra(
     free._base = base
     free._num_gens = num_gens
     free._free_raw = raw
-    free._term_strings = term_strings
+    free._terms = terms
     free._make_universe = make_universe
     free._thin_generators = thin_generators
     free._decompose = decompose
@@ -350,11 +355,11 @@ def find_equation_of_a_not_b(
     timeout: Any = _UNSET,
     memory_mb: Any = _UNSET,
     max_size: Any = _UNSET,
-) -> tuple[str, str] | None:
+) -> Eq | None:
     """Find an equation that holds in ``algebra_a`` and fails in ``algebra_b``.
 
-    ``generators`` are labels of ``algebra_b``. Returns ``(left, right)`` UACalc
-    term strings, or ``None`` when no failing equation is found. Matches Java
+    ``generators`` are labels of ``algebra_b``. Returns an :class:`~uacalc.terms.Eq`,
+    or ``None`` when no failing equation is found. Matches Java
     ``FreeAlgebra.findEquationOfAnotB``.
     """
     a = _require_algebra(algebra_a, what="algebra_a")
@@ -370,4 +375,4 @@ def find_equation_of_a_not_b(
         )
     if equation is None:
         return None
-    return (str(equation.left_side()), str(equation.right_side()))
+    return Eq._from_lib(equation)

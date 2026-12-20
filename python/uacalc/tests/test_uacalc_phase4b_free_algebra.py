@@ -82,7 +82,10 @@ class TestConstructionAndParity:
         assert F.cardinality() == raw.cardinality() == _KNOWN_CARDS[(filename, num_gens)]
         assert len(F) == F.cardinality()
         assert F.universe == _lib_labels(raw)
-        assert F.terms() == tuple(str(term) for term in raw.get_terms())
+        assert tuple(str(term) for term in F.terms()) == tuple(
+            str(term) for term in raw.get_terms()
+        )
+        assert all(isinstance(term, ua.Term) for term in F.terms())
         assert F.generators == tuple(
             tuple(int(c) for c in gen.to_array())
             if hasattr(gen, "to_array")
@@ -113,8 +116,9 @@ class TestConstructionAndParity:
         for element, term in zip(F.universe, F.terms(), strict=True):
             assert F.term_of(element) == term
             assert F.element_of_term(term) == element
-        assert F.variables() == ("x", "y")
+        assert tuple(str(var) for var in F.variables()) == ("x", "y")
         assert set(F.id_terms()) <= set(F.terms())
+        assert F.element_of_term("x") == F.generators[0]
 
     def test_custom_labeled_algebra(self):
         A = ua.Algebra(
@@ -171,7 +175,7 @@ class TestConstructionAndParity:
         assert thin.name == "Free(2, m3)"
         deferred = ua.free_algebra(m3, 2, make_universe=False)
         assert deferred.generators
-        assert deferred.variables() == ("x", "y")
+        assert tuple(str(var) for var in deferred.variables()) == ("x", "y")
         assert deferred.cardinality() == default.cardinality()
         assert deferred.universe == default.universe
         assert deferred.terms() == default.terms()
@@ -187,7 +191,9 @@ class TestConstructionAndParity:
         if lib_eq is None:
             assert got is None
         else:
-            assert got == (str(lib_eq.left_side()), str(lib_eq.right_side()))
+            assert isinstance(got, ua.Eq)
+            assert str(got.lhs) == str(lib_eq.left_side())
+            assert str(got.rhs) == str(lib_eq.right_side())
 
 
 class TestLimits:

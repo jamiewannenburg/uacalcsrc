@@ -213,6 +213,19 @@ class Algebra:
         """Return the underlying :class:`uacalc_lib.alg.BasicAlgebra`."""
         return self._raw
 
+    def term_ops(self) -> dict[str, Any]:
+        """Symbolic term-operation builders for this algebra's signature."""
+        from uacalc.terms import term_ops as _term_ops
+
+        return _term_ops(self)
+
+    def satisfies(self, equation: Any) -> bool:
+        """Return whether ``equation`` (an :class:`~uacalc.terms.Eq` or string) holds."""
+        from uacalc.terms import Eq
+
+        eq = equation if isinstance(equation, Eq) else Eq.parse(equation)
+        return eq.holds_in(self)
+
     @classmethod
     def from_uacalc_lib(cls, raw: Any, *, universe: Sequence[Any] | None = None) -> Algebra:
         raw_u = validate_universe(_lib_universe_labels(raw))
