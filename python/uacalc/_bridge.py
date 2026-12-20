@@ -145,3 +145,12 @@ def lib_call(func: Callable[..., _T], /, *args: Any, **kwargs: Any) -> _T:
         if translated is not exc:
             raise translated from exc
         raise
+
+
+def algebra_parts(alg: Any) -> tuple[Any, tuple[Any, ...]]:
+    """Return ``(small_algebra, universe)`` for a public :class:`~uacalc.algebra.Algebra`."""
+    raw = getattr(alg, "small_algebra", None)
+    universe = getattr(alg, "universe", None)
+    if not callable(raw) or universe is None:
+        raise TypeError("expected a uacalc.Algebra")
+    return raw(), tuple(universe)
