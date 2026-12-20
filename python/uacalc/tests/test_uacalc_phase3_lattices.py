@@ -160,7 +160,8 @@ class TestCongruenceView:
         assert con.centralizes(con.zero(), con.one(), con.zero()) is True
         tol = con.tg(0, 1)
         assert tol.related(0, 1)
-        assert tol.related("missing", 0) is False
+        with pytest.raises(ValueError, match="not in the universe"):
+            tol.related("missing", 0)
         with pytest.raises(TypeError, match="Tolerance"):
             con.join(tol, con.zero())
 
@@ -354,6 +355,15 @@ class TestStrictLabels:
         with pytest.raises(ValueError, match="not in the universe"):
             A.con().zero().related(0, 9)
 
+    def test_tolerance_related_is_type_strict(self):
+        A = ua.Algebra([0, 1], {"f": lambda x, y: x})
+        tol = A.con().tg(0, 1)
+        assert tol.related(0, 1) is True
+        with pytest.raises(ValueError, match="not in the universe"):
+            tol.related(True, False)
+        with pytest.raises(ValueError, match="not in the universe"):
+            tol.related(0, 9)
+
     def test_tuple_labels_and_trivial_algebra(self):
         A = ua.Algebra([("a",), ("b",)], {"f": lambda x, y: x})
         theta = A.con().cg(("a",), ("b",))
@@ -404,3 +414,14 @@ class TestMemoryLimitLeaks:
         with ua.limits(memory_mb=0):
             with pytest.raises((ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError)):
                 ua.lat.dual(M3)
+
+    def test_sub_view_recovers_after_panic_poison(self):
+        A = _load("m4.ua")
+        assert A.sub().cardinality() == 31
+        with ua.limits(memory_mb=0):
+            with pytest.raises((ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError)):
+                A.sub().lat()
+        assert A.sub().cardinality() == 31
+        A.sub().zero()
+        A.sub().sg([0])
+        assert A.sub().lat().cardinality() == 31
