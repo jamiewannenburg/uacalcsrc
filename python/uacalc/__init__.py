@@ -24,6 +24,7 @@ from uacalc.errors import (
     TimeLimitError,
     UACalcError,
 )
+from . import limits
 from uacalc.operation import Operation
 
 __version__ = "0.1.1"
@@ -40,6 +41,7 @@ __all__ = [
     "UACalcError",
     "__version__",
     "homomorphic_image",
+    "limits",
     "load",
     "power",
     "product",

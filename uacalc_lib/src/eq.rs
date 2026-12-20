@@ -139,6 +139,11 @@ impl PyEquation {
     fn __repr__(&self) -> String {
         format!("Equation({})", self.inner)
     }
+
+    /// Java ``Equation.toString()``.
+    fn to_string(&self) -> String {
+        self.__str__()
+    }
 }
 
 /// Helper function to convert Python term objects to Rust Box<dyn Term>

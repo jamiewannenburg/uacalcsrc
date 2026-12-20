@@ -805,15 +805,7 @@ fn extract_term(obj: &Bound<'_, PyAny>) -> PyResult<Box<dyn Term>> {
 
 /// Convert a core ``Term`` into a Python ``VariableImp`` or ``NonVariableTerm``.
 pub(crate) fn term_to_py(py: Python<'_>, term: &dyn Term) -> PyResult<Py<PyAny>> {
-    if term.isa_variable() {
-        let var_name = format!("{}", term);
-        Ok(PyVariableImp {
-            inner: VariableImp::new(&var_name),
-        }
-        .into_py_any(py)?)
-    } else {
-        Ok(reconstruct_non_variable_term(term)?.into_py_any(py)?)
-    }
+    crate::alg::convert::term_to_py(py, term)
 }
 
 // Helper function to reconstruct a PyNonVariableTerm from a Term trait object

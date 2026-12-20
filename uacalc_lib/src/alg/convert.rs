@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use uacalc::alg::op::{IntOperation, Operation};
 use uacalc::alg::AlgebraType;
 use uacalc::terms::{NonVariableTerm, Term, VariableImp};
+use uacalc::resource;
 use uacalc::util::horner;
 use uacalc::util::int_array::IntArray;
 
@@ -189,5 +190,67 @@ pub fn binary_search_usize(sorted: &[usize], key: usize) -> i32 {
     match sorted.binary_search(&key) {
         Ok(i) => i as i32,
         Err(i) => -(i as i32) - 1,
+    }
+}
+
+/// Extract a Java-style ``IntArray`` or integer sequence.
+pub(crate) fn extract_int_array(elem: &Bound<'_, PyAny>) -> PyResult<IntArray> {
+    if let Ok(ia) = elem.extract::<PyRef<PyIntArray>>() {
+        return Ok(ia.inner.clone());
+    }
+    let vals: Vec<i32> = elem.extract()?;
+    IntArray::from_array(vals).map_err(PyValueError::new_err)
+}
+
+/// Extract a list of ``IntArray`` values (or nested integer lists).
+pub(crate) fn extract_int_arrays(gens: &Bound<'_, PyAny>) -> PyResult<Vec<IntArray>> {
+    let mut out = Vec::new();
+    for item in gens.try_iter()? {
+        let item = item?;
+        out.push(extract_int_array(&item)?);
+    }
+    Ok(out)
+}
+
+/// Run a Malcev-style term search without holding the GIL; map limits to Python exceptions.
+pub(crate) fn run_term_computation<T, F>(py: Python<'_>, f: F) -> PyResult<T>
+where
+    F: FnOnce() -> Result<T, String> + Send,
+    T: Send,
+{
+    py.detach(move || {
+        let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+        let _scope = resource::maybe_computation_scope();
+        f()
+    })
+    .map_err(|e| crate::resource::limit_string_to_py(&e, py))
+}
+
+pub(crate) fn optional_term_to_py<F>(py: Python<'_>, f: F) -> PyResult<Option<Py<PyAny>>>
+where
+    F: FnOnce() -> Result<Option<Box<dyn Term>>, String> + Send,
+{
+    match run_term_computation(py, f)? {
+        Some(term) => Ok(Some(term_to_py(py, term.as_ref())?)),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn optional_term_list_to_py<F>(
+    py: Python<'_>,
+    f: F,
+) -> PyResult<Option<Vec<Py<PyAny>>>>
+where
+    F: FnOnce() -> Result<Option<Vec<Box<dyn Term>>>, String> + Send,
+{
+    match run_term_computation(py, f)? {
+        Some(terms) => {
+            let mut out = Vec::with_capacity(terms.len());
+            for term in terms {
+                out.push(term_to_py(py, term.as_ref())?);
+            }
+            Ok(Some(out))
+        }
+        None => Ok(None),
     }
 }

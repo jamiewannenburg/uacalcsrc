@@ -1284,6 +1284,10 @@ class eq:
         ) -> None: ...
         def left_side(self) -> str: ...
         def right_side(self) -> str: ...
+        def left_side_term(self) -> Union["terms.VariableImp", "terms.NonVariableTerm"]: ...
+        def right_side_term(self) -> Union["terms.VariableImp", "terms.NonVariableTerm"]: ...
+        def get_operation_symbol_objects(self) -> List["alg.OperationSymbol"]: ...
+        def to_string(self) -> str: ...
         def get_variable_list(self) -> List[str]: ...
         def get_operation_symbols(self) -> List[str]: ...
         def find_failure(self, algebra: "alg.BasicAlgebra") -> Optional[List[int]]: ...
@@ -4438,21 +4442,6 @@ class alg:
     """
     
     @staticmethod
-    def jonsson_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
-    """Find Jonsson terms for the algebra.
-    
-    This returns a list of Jonsson terms witnessing congruence distributivity,
-    or None if the algebra does not generate a congruence distributive variety.
-    The returned terms are guaranteed to be the least number of terms possible.
-    
-    Args:
-        algebra: The algebra to check (BasicAlgebra)
-        
-    Returns:
-        List of Jonsson terms as strings if they exist, None otherwise
-    """
-    
-    @staticmethod
     def jonsson_level(algebra: "alg.BasicAlgebra") -> int: ...
     """Get the Jonsson level for the algebra.
     
@@ -4472,7 +4461,7 @@ class alg:
     """
     
     @staticmethod
-    def find_nuf(algebra: "alg.BasicAlgebra", arity: int) -> Optional[str]: ...
+    def find_nuf(algebra: "alg.BasicAlgebra", arity: int) -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a near unanimity term (NUF) of the given arity.
     
     This will find a near unanimity term of the given arity if one exists;
@@ -4489,7 +4478,7 @@ class alg:
         arity: The arity of the NU term (must be at least 3)
         
     Returns:
-        The NU term as a string if one exists, None otherwise
+        The NU term if one exists, None otherwise
         
     Raises:
         ValueError: If arity is less than 3 or there's an error during computation
@@ -4779,51 +4768,51 @@ class alg:
     """
 
     @staticmethod
-    def malcev_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def malcev_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a Malcev term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The Malcev term as a string if one exists, None otherwise
+        The Malcev term if one exists, None otherwise
     """
 
     @staticmethod
-    def majority_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def majority_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a majority term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The majority term as a string if one exists, None otherwise
+        The majority term if one exists, None otherwise
     """
 
     @staticmethod
-    def minority_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def minority_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a minority term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The minority term as a string if one exists, None otherwise
+        The minority term if one exists, None otherwise
     """
 
     @staticmethod
-    def pixley_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def pixley_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a Pixley term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The Pixley term as a string if one exists, None otherwise
+        The Pixley term if one exists, None otherwise
     """
 
     @staticmethod
-    def nu_term(algebra: "alg.BasicAlgebra", arity: int) -> Optional[str]: ...
+    def nu_term(algebra: "alg.BasicAlgebra", arity: int) -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a near unanimity term of the given arity.
 
     Args:
@@ -4831,7 +4820,7 @@ class alg:
         arity: The arity of the NU term
 
     Returns:
-        The NU term as a string if one exists, None otherwise
+        The NU term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4847,7 +4836,7 @@ class alg:
     """
 
     @staticmethod
-    def weak_nu_term(algebra: "alg.BasicAlgebra", arity: int) -> Optional[str]: ...
+    def weak_nu_term(algebra: "alg.BasicAlgebra", arity: int) -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a weak near unanimity term of the given arity.
 
     Args:
@@ -4859,29 +4848,29 @@ class alg:
     """
 
     @staticmethod
-    def weak_majority_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def weak_majority_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a weak majority term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The weak majority term as a string if one exists, None otherwise
+        The weak majority term if one exists, None otherwise
     """
 
     @staticmethod
-    def semilattice_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def semilattice_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a semilattice term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The semilattice term as a string if one exists, None otherwise
+        The semilattice term if one exists, None otherwise
     """
 
     @staticmethod
-    def difference_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def difference_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a difference term for the algebra.
 
     Args:
@@ -4892,29 +4881,29 @@ class alg:
     """
 
     @staticmethod
-    def jonsson_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
+    def jonsson_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find Jonsson terms for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of Jonsson terms as strings if they exist, None otherwise
+        List of Jonsson terms if they exist, None otherwise
     """
 
     @staticmethod
-    def hagemann_mitschke_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
+    def hagemann_mitschke_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find Hagemann-Mitschke terms for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of Hagemann-Mitschke terms as strings if they exist, None otherwise
+        List of Hagemann-Mitschke terms if they exist, None otherwise
     """
 
     @staticmethod
-    def gumm_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
+    def gumm_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find Gumm terms for the algebra.
 
     Args:
@@ -4925,18 +4914,18 @@ class alg:
     """
 
     @staticmethod
-    def join_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def join_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Get a join term (Kearnes-Kiss) for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The join term as a string if one exists, None otherwise
+        The join term if one exists, None otherwise
     """
 
     @staticmethod
-    def sd_meet_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
+    def sd_meet_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find SD-meet terms for the algebra.
 
     Args:
@@ -4947,29 +4936,37 @@ class alg:
     """
 
     @staticmethod
-    def sd_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
+    def sd_path(
+        subalg: Sequence[Union[Sequence[int], "util.IntArray"]],
+        g0: Union[Sequence[int], "util.IntArray"],
+        g2: Union[Sequence[int], "util.IntArray"],
+    ) -> Optional[List["util.IntArray"]]: ...
+    """Java ``Malcev.sdPath``: path from g0 to g2 in an SD subalgebra universe."""
+
+    @staticmethod
+    def sd_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find SD terms for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of SD terms as strings if they exist, None otherwise
+        List of SD terms if they exist, None otherwise
     """
 
     @staticmethod
-    def markovic_mckenzie_siggers_taylor_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def markovic_mckenzie_siggers_taylor_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find the Markovic-McKenzie-Siggers-Taylor term for the algebra.
 
     Args:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The MMST term as a string if one exists, None otherwise
+        The MMST term if one exists, None otherwise
     """
 
     @staticmethod
-    def weak_3_edge_term(algebra: "alg.BasicAlgebra") -> Optional[str]: ...
+    def weak_3_edge_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a weak 3-edge term for the algebra.
 
     Args:
@@ -5114,7 +5111,7 @@ class alg:
     """
 
     @staticmethod
-    def primality_terms(algebra: "alg.BasicAlgebra") -> Optional[List[str]]: ...
+    def primality_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find primality terms for the algebra.
 
     This gives unary terms evaluating to the characteristic functions of the one element
@@ -5125,11 +5122,11 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of primality terms as strings if they exist, None otherwise
+        List of primality terms if they exist, None otherwise
     """
 
     @staticmethod
-    def fixed_k_edge_term(algebra: "alg.BasicAlgebra", k: int) -> Optional[str]: ...
+    def fixed_k_edge_term(algebra: "alg.BasicAlgebra", k: int) -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a k-edge term for the algebra.
 
     Args:
@@ -5137,7 +5134,7 @@ class alg:
         k: The parameter k (edge term will have arity k+1)
 
     Returns:
-        The k-edge term as a string if one exists, None otherwise
+        The k-edge term if one exists, None otherwise
     """
 
     @staticmethod

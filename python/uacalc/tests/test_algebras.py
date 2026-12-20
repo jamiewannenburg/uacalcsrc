@@ -16,6 +16,13 @@ from typing import Dict, List, Any
 from test_utils import TestConfig, build_java_command
 
 
+def _is_uacalc_term(obj) -> bool:
+    import uacalc_lib
+
+    terms = uacalc_lib.terms
+    return isinstance(obj, (terms.VariableImp, terms.NonVariableTerm))
+
+
 def run_java_wrapper(command, args):
     """Run Java wrapper and return JSON output."""
     wrapper_class = "java_wrapper.src.alg.AlgebrasWrapper"
@@ -506,7 +513,7 @@ class TestAlgebras:
         # Test Python implementation
         result = find_nuf(alg, 3)
         assert result is not None, "Single element algebra should have an NU term"
-        assert isinstance(result, str), "Result should be a string"
+        assert _is_uacalc_term(result), "Result should be a Term object"
     
     def test_find_nuf_invalid_arity(self):
         """Test find_nuf with invalid arity (should raise error)."""
@@ -536,7 +543,7 @@ class TestAlgebras:
         # It may return None or raise an error
         try:
             result = find_nuf(alg, 3)
-            assert result is None or isinstance(result, str)
+            assert result is None or _is_uacalc_term(result)
         except ValueError:
             # It's acceptable for it to raise an error when there are no operations
             pass
@@ -560,8 +567,8 @@ class TestAlgebras:
         
         # Test Python implementation
         result = find_nuf(alg, 3)
-        # Result may be None or a string term
-        assert result is None or isinstance(result, str)
+        # Result may be None or a term object
+        assert result is None or _is_uacalc_term(result)
         
         # Compare with Java wrapper
         java_result = run_java_wrapper("findNUF", [

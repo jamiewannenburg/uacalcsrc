@@ -28,6 +28,16 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 RESOURCES_ALGEBRAS_DIR = PROJECT_ROOT / "resources" / "algebras"
 
 
+def _is_uacalc_term(obj):
+    """True when obj is a uacalc_lib term (Phase 5 / Java Term binding)."""
+    terms = uacalc_lib.terms
+    return isinstance(obj, (terms.VariableImp, terms.NonVariableTerm))
+
+
+def _assert_is_term(test_case, term, msg=None):
+    test_case.assertTrue(_is_uacalc_term(term), msg or f"expected Term, got {type(term)}")
+
+
 def get_algebra_path(name):
     """Get full path to algebra file, handling .ua extension."""
     if not name.endswith('.ua'):
@@ -124,7 +134,7 @@ class TestMalcevPython(unittest.TestCase):
             result = uacalc_lib.alg.malcev_term(alg)
             # Should either return a term or None, not raise an error
             if result is not None:
-                self.assertIsInstance(result, str)
+                _assert_is_term(self, result)
                 print(f"Found Malcev term: {result}")
             else:
                 print("No Malcev term found (this is valid)")
@@ -151,7 +161,7 @@ class TestMalcevPython(unittest.TestCase):
             result = uacalc_lib.alg.majority_term(alg)
             # Should either return a term or None, not raise an error
             if result is not None:
-                self.assertIsInstance(result, str)
+                _assert_is_term(self, result)
                 print(f"Found majority term: {result}")
             else:
                 print("No majority term found (this is valid)")
@@ -178,7 +188,7 @@ class TestMalcevPython(unittest.TestCase):
             result = uacalc_lib.alg.minority_term(alg)
             # Should either return a term or None, not raise an error
             if result is not None:
-                self.assertIsInstance(result, str)
+                _assert_is_term(self, result)
                 print(f"Found minority term: {result}")
             else:
                 print("No minority term found (this is valid)")
@@ -205,7 +215,7 @@ class TestMalcevPython(unittest.TestCase):
             result = uacalc_lib.alg.pixley_term(alg)
             # Should either return a term or None, not raise an error
             if result is not None:
-                self.assertIsInstance(result, str)
+                _assert_is_term(self, result)
                 print(f"Found Pixley term: {result}")
             else:
                 print("No Pixley term found (this is valid)")
@@ -232,7 +242,7 @@ class TestMalcevPython(unittest.TestCase):
             result = uacalc_lib.alg.nu_term(alg, 3)
             # Should either return a term or None
             if result is not None:
-                self.assertIsInstance(result, str)
+                _assert_is_term(self, result)
                 print(f"Found NU term: {result}")
             else:
                 print("No NU term found (this is valid)")
@@ -262,7 +272,7 @@ class TestMalcevPython(unittest.TestCase):
                 self.assertIsInstance(result, list)
                 self.assertGreater(len(result), 0)
                 for term in result:
-                    self.assertIsInstance(term, str)
+                    _assert_is_term(self, term)
                 print(f"Found {len(result)} primality terms")
             else:
                 print("No primality terms found (this is valid)")
@@ -281,9 +291,9 @@ class TestMalcevPython(unittest.TestCase):
         
         # weak_majority_term is implemented and should return a term for trivial algebra
         result = uacalc_lib.alg.weak_majority_term(alg)
-        # Should return either a term (string) or None, not raise an error
+        # Should return either a term object or None, not raise an error
         if result is not None:
-            self.assertIsInstance(result, str)
+            _assert_is_term(self, result)
             print(f"Found weak majority term: {result}")
         else:
             print("No weak majority term found (this is valid)")
@@ -296,9 +306,9 @@ class TestMalcevPython(unittest.TestCase):
         
         # semilattice_term should return a term for trivial algebra
         result = uacalc_lib.alg.semilattice_term(alg)
-        # Should return either a term (string) or None
+        # Should return either a term object or None
         if result is not None:
-            self.assertIsInstance(result, str)
+            _assert_is_term(self, result)
             print(f"Found semilattice term: {result}")
         else:
             print("No semilattice term found (this is valid)")
@@ -316,9 +326,9 @@ class TestMalcevPython(unittest.TestCase):
         
         # Test difference_term
         result = uacalc_lib.alg.difference_term(alg)
-        # Should return either a term (string) or None
+        # Should return either a term object or None
         if result is not None:
-            self.assertIsInstance(result, str)
+            _assert_is_term(self, result)
             print(f"Found difference term: {result}")
         else:
             print("No difference term found (this is valid)")
@@ -336,11 +346,11 @@ class TestMalcevPython(unittest.TestCase):
         
         # Test jonsson_terms
         result = uacalc_lib.alg.jonsson_terms(alg)
-        # Should either return a list of terms (strings) or None
+        # Should either return a list of term objects or None
         if result is not None:
             self.assertIsInstance(result, list)
             for term in result:
-                self.assertIsInstance(term, str)
+                _assert_is_term(self, term)
             print(f"Found Jonsson terms: {result}")
         else:
             print("No Jonsson terms found (this is valid)")
