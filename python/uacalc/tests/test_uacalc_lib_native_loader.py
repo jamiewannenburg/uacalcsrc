@@ -86,6 +86,20 @@ class TestEditableProjectRoot:
         monkeypatch.setattr(importlib.metadata, "distribution", _distribution)
         assert lib_loader._editable_project_root() == repo.resolve()
 
+    def test_dir_info_null_is_treated_as_non_editable(
+        self, lib_loader, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        payload = json.dumps({"dir_info": None, "url": "file:///tmp/x"})
+
+        class _Dist:
+            def read_text(self, name: str) -> str:
+                if name == "direct_url.json":
+                    return payload
+                raise FileNotFoundError(name)
+
+        monkeypatch.setattr(importlib.metadata, "distribution", lambda _name: _Dist())
+        assert lib_loader._editable_project_root() is None
+
     def test_non_editable_on_both_distributions_returns_none(
         self, lib_loader, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -233,3 +247,26 @@ class TestExtensionCandidates:
 
         candidates = lib_loader._extension_candidates(dev)
         assert [p.resolve() for p in candidates] == [native.resolve()]
+
+
+class TestModuleNamespace:
+    _LOADER_LEAKS = frozenset(
+        {
+            "name",
+            "spec",
+            "ext_file",
+            "_loaded_ok",
+            "_pkg",
+            "_leak",
+            "json",
+            "os",
+            "sysconfig",
+            "_bind_native_extension",
+        }
+    )
+
+    def test_import_has_no_loader_locals_on_module(self) -> None:
+        import uacalc_lib
+
+        leaked = self._LOADER_LEAKS.intersection(vars(uacalc_lib))
+        assert not leaked, f"loader symbols leaked onto uacalc_lib: {sorted(leaked)}"

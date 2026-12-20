@@ -71,7 +71,8 @@ def _editable_project_root() -> pathlib.Path | None:
             continue
         if not isinstance(payload, dict):
             continue
-        if not payload.get("dir_info", {}).get("editable"):
+        dir_info = payload.get("dir_info")
+        if not isinstance(dir_info, dict) or not dir_info.get("editable"):
             continue
         url = payload.get("url", "")
         location = _path_from_file_url(url)
@@ -215,6 +216,7 @@ _loader_globals = frozenset(
         "_glob_native_modules",
         "_abi_match_rank",
         "_extension_candidates",
+        "_bind_native_extension",
         "_package_dir",
         "_native_was_loaded",
         "_loader_globals",
@@ -232,53 +234,58 @@ _loader_globals = frozenset(
 
 _stdlib_modules = frozenset({"importlib", "sys"})
 
-for ext_file in _extension_candidates():
-    try:
-        spec = importlib.util.spec_from_file_location("uacalc_lib", ext_file)
-        if not (spec and spec.loader):
-            continue
-        _package = sys.modules[__name__]
-        _held = sys.modules.pop(__name__, None)
+
+def _bind_native_extension() -> None:
+    global _native_was_loaded
+
+    for ext_file in _extension_candidates():
         try:
-            _native = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(_native)
-            for name in dir(_native):
-                if name in _stdlib_modules:
-                    continue
-                if not name.startswith("_") or name in (
-                    "__file__",
-                    "__name__",
-                    "__package__",
-                    "__doc__",
-                ):
-                    setattr(_package, name, getattr(_native, name))
-            _native_was_loaded = True
-            break
-        finally:
-            sys.modules[__name__] = _package
-            if _held is not None and _held is not _package:
-                pass
-    except Exception:
-        continue
-
-_loaded_ok = _native_was_loaded
-if _loaded_ok:
-    _pkg = sys.modules[__name__]
-    for _leak in _loader_globals:
-        _pkg.__dict__.pop(_leak, None)
-
-if not _loaded_ok:
-    try:
-        _temp_module = sys.modules.pop(__name__, None)
-        try:
-            import importlib
-
-            _native = importlib.import_module("uacalc_lib")
-            if getattr(_native, "__file__", None) != __file__:
-                sys.modules[__name__] = _native
+            spec = importlib.util.spec_from_file_location("uacalc_lib", ext_file)
+            if not (spec and spec.loader):
+                continue
+            _package = sys.modules[__name__]
+            _held = sys.modules.pop(__name__, None)
+            try:
+                _native = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(_native)
+                for name in dir(_native):
+                    if name in _stdlib_modules:
+                        continue
+                    if not name.startswith("_") or name in (
+                        "__file__",
+                        "__name__",
+                        "__package__",
+                        "__doc__",
+                    ):
+                        setattr(_package, name, getattr(_native, name))
                 _native_was_loaded = True
-        finally:
-            if not _loaded_ok and _temp_module is not None:
-                sys.modules[__name__] = _temp_module
-    except Exception:
-        pass
+                break
+            finally:
+                sys.modules[__name__] = _package
+        except Exception:
+            continue
+
+    if not _native_was_loaded:
+        try:
+            _temp_module = sys.modules.pop(__name__, None)
+            try:
+                import importlib as _importlib_mod
+
+                _native = _importlib_mod.import_module("uacalc_lib")
+                if getattr(_native, "__file__", None) != __file__:
+                    sys.modules[__name__] = _native
+                    _native_was_loaded = True
+                    return
+            finally:
+                if not _native_was_loaded and _temp_module is not None:
+                    sys.modules[__name__] = _temp_module
+        except Exception:
+            pass
+
+    if _native_was_loaded:
+        pkg = sys.modules[__name__]
+        for leak in _loader_globals:
+            pkg.__dict__.pop(leak, None)
+
+
+_bind_native_extension()
