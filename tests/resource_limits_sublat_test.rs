@@ -117,6 +117,22 @@ fn con_lattice_memory_limit_universe_lyndon() {
 }
 
 #[test]
+fn con_lattice_element_limit_simple_m4() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let alg = read_algebra_file(Path::new("resources/algebras/m4.ua")).expect("m4.ua");
+    let mut con = CongruenceLattice::new(alg);
+    set_element_limit(Some(1));
+    let _scope = ComputationScope::enter();
+    assert!(matches!(
+        con.con_cardinality_checked(),
+        Err(UaError::ElementLimit { .. })
+    ));
+    reset_all_limits();
+    assert_eq!(con.con_cardinality_checked().unwrap(), 2);
+}
+
+#[test]
 fn con_lattice_element_limit_universe_lyndon_recovery() {
     let _resource_test_guard = test_isolation_guard();
     reset_all_limits();
@@ -291,6 +307,140 @@ fn sublattice_arc_mutex_universe_then_filter_on_other_thread() {
         lat.lock().unwrap().cardinality_checked().unwrap(),
         M4_SUB_CARD
     );
+}
+
+#[test]
+fn con_lattice_principals_element_limit_same_instance_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut con = lyndon_con_lat();
+    set_element_limit(Some(1));
+    let _scope = ComputationScope::enter();
+    assert!(matches!(
+        con.principals_checked(),
+        Err(UaError::ElementLimit { .. })
+    ));
+    reset_all_limits();
+    let principals = con.principals_checked().expect("principals after recovery");
+    assert!(!principals.is_empty());
+    let card = con.con_cardinality_checked().unwrap();
+    assert!(card >= 10);
+}
+
+#[test]
+fn con_lattice_join_and_meet_irreducibles_time_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut con = lyndon_con_lat();
+    set_time_limit(Some(Duration::ZERO));
+    assert!(matches!(
+        con.join_irreducibles_checked(),
+        Err(UaError::TimeLimit)
+    ));
+    assert!(matches!(
+        con.meet_irreducibles_checked(),
+        Err(UaError::TimeLimit)
+    ));
+    reset_all_limits();
+    assert!(!con.join_irreducibles_checked().unwrap().is_empty());
+    assert!(!con.meet_irreducibles_checked().unwrap().is_empty());
+    assert!(con.con_cardinality_checked().unwrap() >= 10);
+}
+
+#[test]
+fn con_lattice_cg_time_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut con = lyndon_con_lat();
+    set_time_limit(Some(Duration::ZERO));
+    let _scope = ComputationScope::enter();
+    assert!(matches!(con.cg_checked(0, 1), Err(UaError::TimeLimit)));
+    drop(_scope);
+    reset_all_limits();
+    let cg = con.cg_checked(0, 1).expect("cg after recovery");
+    assert!(cg.is_related(0, 1));
+}
+
+#[test]
+fn sublattice_sg_and_join_irreducibles_element_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut lat = m4_sub_lat();
+    set_element_limit(Some(1));
+    let _scope = ComputationScope::enter();
+    assert!(matches!(
+        lat.join_irreducibles_checked(),
+        Err(UaError::ElementLimit { .. })
+    ));
+    reset_all_limits();
+    assert!(!lat.join_irreducibles_checked().unwrap().is_empty());
+    let sg = lat.sg_checked(&[0, 1]).expect("sg after recovery");
+    assert!(sg.universe_size() >= 2);
+    assert_eq!(lat.cardinality_checked().unwrap(), M4_SUB_CARD);
+}
+
+#[test]
+fn sublattice_sg_time_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let lat = m4_sub_lat();
+    set_time_limit(Some(Duration::ZERO));
+    assert!(matches!(lat.sg_checked(&[0, 1]), Err(UaError::TimeLimit)));
+    reset_all_limits();
+    let sg = lat.sg_checked(&[0, 1]).expect("sg after recovery");
+    assert!(sg.universe_size() >= 2);
+}
+
+#[test]
+fn con_lattice_is_smaller_than_time_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut con = lyndon_con_lat();
+    set_time_limit(Some(Duration::ZERO));
+    assert!(matches!(
+        con.is_smaller_than_checked(100),
+        Err(UaError::TimeLimit)
+    ));
+    reset_all_limits();
+    assert!(con.is_smaller_than_checked(100).unwrap());
+    assert!(con.con_cardinality_checked().unwrap() >= 10);
+}
+
+#[test]
+fn con_lattice_chain_and_complements_time_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut con = lyndon_con_lat();
+    set_time_limit(Some(Duration::ZERO));
+    assert!(matches!(
+        con.find_maximal_chain_checked(),
+        Err(UaError::TimeLimit)
+    ));
+    assert!(matches!(
+        con.complements_checked(&con.zero()),
+        Err(UaError::TimeLimit)
+    ));
+    reset_all_limits();
+    assert!(!con.find_maximal_chain_checked().unwrap().is_empty());
+    let _ = con.complements_checked(&con.zero()).unwrap();
+}
+
+#[test]
+fn sublattice_minimal_generating_set_time_limit_recovery() {
+    let _resource_test_guard = test_isolation_guard();
+    reset_all_limits();
+    let mut lat = m4_sub_lat();
+    set_time_limit(Some(Duration::ZERO));
+    assert!(matches!(
+        lat.find_minimal_sized_generating_set_checked(),
+        Err(UaError::TimeLimit)
+    ));
+    reset_all_limits();
+    let gens = lat
+        .find_minimal_sized_generating_set_checked()
+        .expect("minimal generating set after recovery");
+    assert!(gens.universe_size() >= 1);
+    assert_eq!(lat.cardinality_checked().unwrap(), M4_SUB_CARD);
 }
 
 #[test]

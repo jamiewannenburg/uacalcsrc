@@ -8,6 +8,17 @@ use crate::alg::conlat::partition::PyPartition;
 use crate::alg::conlat::basic_binary_relation::PyBasicBinaryRelation;
 use crate::util::PyIntArray;
 
+fn py_partitions(parts: &[uacalc::alg::conlat::partition::Partition]) -> Vec<PyPartition> {
+    parts
+        .iter()
+        .map(|p| PyPartition { inner: p.clone() })
+        .collect()
+}
+
+fn ua_py<T>(py: Python<'_>, result: Result<T, uacalc::resource::UaError>) -> PyResult<T> {
+    result.map_err(|e| crate::resource::ua_to_py(e, py))
+}
+
 /// Python wrapper for CongruenceLattice
 #[pyclass(skip_from_py_object)]
 pub struct PyCongruenceLattice {
@@ -60,7 +71,9 @@ impl PyCongruenceLattice {
         .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
-    fn is_distributive(&mut self) -> bool { self.inner.is_distributive() }
+    fn is_distributive(&mut self, py: Python<'_>) -> PyResult<bool> {
+        ua_py(py, self.inner.is_distributive_checked())
+    }
 
     fn get_description(&self) -> String { self.inner.get_description() }
 
@@ -75,64 +88,92 @@ impl PyCongruenceLattice {
         }
     }
 
-    fn generating_pair(&mut self, partition: &PyPartition) -> Option<PyIntArray> {
-        self.inner.generating_pair(&partition.inner).map(|ia| PyIntArray { inner: ia })
+    fn generating_pair(&mut self, py: Python<'_>, partition: &PyPartition) -> PyResult<Option<PyIntArray>> {
+        ua_py(
+            py,
+            self.inner
+                .generating_pair_checked(&partition.inner)
+                .map(|opt| opt.map(|ia| PyIntArray { inner: ia })),
+        )
     }
 
-    fn find_coatom_above(&mut self, partition: &PyPartition) -> PyPartition {
-        PyPartition { inner: self.inner.find_coatom_above(&partition.inner) }
+    fn find_coatom_above(&mut self, py: Python<'_>, partition: &PyPartition) -> PyResult<PyPartition> {
+        ua_py(
+            py,
+            self.inner
+                .find_coatom_above_checked(&partition.inner)
+                .map(|p| PyPartition { inner: p }),
+        )
     }
 
-    fn find_join_irred(&mut self, a: &PyPartition, b: &PyPartition) -> Option<PyPartition> {
-        self.inner.find_join_irred(&a.inner, &b.inner).map(|p| PyPartition { inner: p })
+    fn find_join_irred(&mut self, py: Python<'_>, a: &PyPartition, b: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_join_irred_checked(&a.inner, &b.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn find_meet_irred(&mut self, a: &PyPartition, b: &PyPartition) -> Option<PyPartition> {
-        self.inner.find_meet_irred(&a.inner, &b.inner).map(|p| PyPartition { inner: p })
+    fn find_meet_irred(&mut self, py: Python<'_>, a: &PyPartition, b: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_meet_irred_checked(&a.inner, &b.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn join_irreducibles(&mut self) -> Vec<PyPartition> {
-        use uacalc::alg::conlat::CongruenceLattice;
-        let jis: &Vec<uacalc::alg::conlat::partition::Partition> = CongruenceLattice::join_irreducibles(&mut self.inner);
-        jis.iter().map(|p| PyPartition { inner: p.clone() }).collect()
+    fn join_irreducibles(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        py.detach(|| {
+            let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+            self.inner
+                .join_irreducibles_checked()
+                .map(|jis| py_partitions(jis))
+        })
+        .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
     fn principals(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
         match self.inner.principals_checked() {
-            Ok(parts) => Ok(parts.iter().map(|p| PyPartition { inner: p.clone() }).collect()),
+            Ok(parts) => Ok(py_partitions(parts)),
             Err(e) => Err(crate::resource::ua_to_py(e, py)),
         }
     }
 
-    fn atoms(&mut self) -> Vec<PyPartition> {
-        use uacalc::alg::conlat::CongruenceLattice;
-        let atoms: &Vec<uacalc::alg::conlat::partition::Partition> = CongruenceLattice::atoms(&mut self.inner);
-        atoms.iter().map(|p| PyPartition { inner: p.clone() }).collect()
+    fn atoms(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(py, self.inner.atoms_checked().map(|atoms| py_partitions(atoms)))
     }
 
-    fn meet_irreducibles(&mut self) -> Vec<PyPartition> {
-        use uacalc::alg::conlat::CongruenceLattice;
-        let mis: &Vec<uacalc::alg::conlat::partition::Partition> = CongruenceLattice::meet_irreducibles(&mut self.inner);
-        mis.iter().map(|p| PyPartition { inner: p.clone() }).collect()
+    fn meet_irreducibles(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        py.detach(|| {
+            let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+            self.inner
+                .meet_irreducibles_checked()
+                .map(|mis| py_partitions(mis))
+        })
+        .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
-    fn join_irreducibles_po(&mut self) -> PyResult<crate::lat::PyOrderedSetPartition> {
+    fn join_irreducibles_po(&mut self, py: Python<'_>) -> PyResult<crate::lat::PyOrderedSetPartition> {
         use uacalc::alg::conlat::CongruenceLattice;
+        ua_py(py, self.inner.join_irreducibles_checked().map(|_| ()))?;
         match CongruenceLattice::join_irreducibles_po(&mut self.inner) {
             Ok(ordered_set) => Ok(crate::lat::PyOrderedSetPartition {
                 inner: std::sync::Arc::new(std::sync::Mutex::new(ordered_set)),
             }),
-            Err(e) => Err(PyRuntimeError::new_err(format!("Failed to create OrderedSet: {}", e))),
+            Err(e) => Err(crate::resource::limit_string_to_py(&e, py)),
         }
     }
 
-    fn meet_irreducibles_po(&mut self) -> PyResult<crate::lat::PyOrderedSetPartition> {
+    fn meet_irreducibles_po(&mut self, py: Python<'_>) -> PyResult<crate::lat::PyOrderedSetPartition> {
         use uacalc::alg::conlat::CongruenceLattice;
+        ua_py(py, self.inner.meet_irreducibles_checked().map(|_| ()))?;
         match CongruenceLattice::meet_irreducibles_po(&mut self.inner) {
             Ok(ordered_set) => Ok(crate::lat::PyOrderedSetPartition {
                 inner: std::sync::Arc::new(std::sync::Mutex::new(ordered_set)),
             }),
-            Err(e) => Err(PyRuntimeError::new_err(format!("Failed to create OrderedSet: {}", e))),
+            Err(e) => Err(crate::resource::limit_string_to_py(&e, py)),
         }
     }
 
@@ -145,7 +186,13 @@ impl PyCongruenceLattice {
         .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
-    fn permutability_level(&mut self) -> i32 { self.inner.permutability_level() }
+    fn permutability_level(&mut self, py: Python<'_>) -> PyResult<i32> {
+        py.detach(|| {
+            let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+            self.inner.permutability_level_checked()
+        })
+        .map_err(|e| crate::resource::ua_to_py(e, py))
+    }
 
     fn cg(&mut self, py: Python<'_>, a: usize, b: usize) -> PyResult<PyPartition> {
         match self.inner.cg_checked(a, b) {
@@ -154,42 +201,49 @@ impl PyCongruenceLattice {
         }
     }
 
-    fn complements(&mut self, partition: &PyPartition) -> Vec<PyPartition> {
-        self.inner
-            .complements(&partition.inner)
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn complements(&mut self, py: Python<'_>, partition: &PyPartition) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .complements_checked(&partition.inner)
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
-    fn find_principal_chain(&mut self) -> Vec<PyPartition> {
-        self.inner
-            .find_principal_chain()
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn find_principal_chain(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_principal_chain_checked()
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
-    fn find_upper_cover(&mut self, congr: &PyPartition) -> Option<PyPartition> {
-        self.inner
-            .find_upper_cover(&congr.inner)
-            .map(|p| PyPartition { inner: p })
+    fn find_upper_cover(&mut self, py: Python<'_>, congr: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_upper_cover_checked(&congr.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn irredundant_meet_decomposition(&mut self) -> Vec<PyPartition> {
-        self.inner
-            .irredundant_meet_decomposition()
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn irredundant_meet_decomposition(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .irredundant_meet_decomposition_checked()
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
-    fn find_maximal_chain(&mut self) -> Vec<PyPartition> {
-        self.inner
-            .find_maximal_chain()
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn find_maximal_chain(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_maximal_chain_checked()
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
     fn idempotent_polynomials(&mut self) -> PyResult<Vec<PyIntArray>> {
@@ -316,7 +370,11 @@ impl PyCongruenceLattice {
     /// Returns:
     ///     BasicLattice: The BasicLattice view, or None if creation fails
     #[pyo3(signature = (make_if_null=None))]
-    fn get_basic_lattice(&mut self, make_if_null: Option<bool>) -> PyResult<Option<crate::lat::PyBasicLattice>> {
+    fn get_basic_lattice(
+        &mut self,
+        py: Python<'_>,
+        make_if_null: Option<bool>,
+    ) -> PyResult<Option<crate::lat::PyBasicLattice>> {
         use uacalc::lat::Lattice;
         use crate::lat::PyBasicLattice;
         let make = make_if_null.unwrap_or(true);
@@ -325,16 +383,32 @@ impl PyCongruenceLattice {
         // UFCS so we hit the `&mut self` inherent methods, not Algebra::universe.
         {
             use uacalc::alg::conlat::CongruenceLattice;
-            let _ = CongruenceLattice::universe(&mut self.inner);
-            let _ = CongruenceLattice::join_irreducibles(&mut self.inner);
+            CongruenceLattice::universe_checked(&mut self.inner)
+                .map_err(|e| crate::resource::ua_to_py(e, py))?;
+            CongruenceLattice::join_irreducibles_checked(&mut self.inner)
+                .map_err(|e| crate::resource::ua_to_py(e, py))?;
         }
 
         // Convert CongruenceLattice<i32> to BasicLattice using new_from_lattice
         // CongruenceLattice<i32> implements Lattice<Partition>
-        match uacalc::lat::BasicLattice::new_from_lattice(
-            "CongruenceLattice".to_string(),
-            &self.inner as &dyn Lattice<uacalc::alg::conlat::Partition>,
-        ) {
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            uacalc::lat::BasicLattice::new_from_lattice(
+                "CongruenceLattice".to_string(),
+                &self.inner as &dyn Lattice<uacalc::alg::conlat::Partition>,
+            )
+        }));
+        let built = match built {
+            Ok(result) => result,
+            Err(payload) => {
+                let msg = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
+                    .unwrap_or_else(|| "congruence lattice conversion failed".to_string());
+                return Err(crate::resource::limit_string_to_py(&msg, py));
+            }
+        };
+        match built {
             Ok(basic_lat) => {
                 // Wrap in Arc<Mutex> for thread safety
                 use crate::lat::BasicLatticeInner;
@@ -344,7 +418,7 @@ impl PyCongruenceLattice {
             }
             Err(e) => {
                 if make {
-                    Err(pyo3::exceptions::PyRuntimeError::new_err(format!("Failed to create BasicLattice: {}", e)))
+                    Err(crate::resource::limit_string_to_py(&e, py))
                 } else {
                     Ok(None)
                 }
@@ -356,8 +430,11 @@ impl PyCongruenceLattice {
     ///
     /// Returns:
     ///     BasicLattice: The BasicLattice view, or None if creation fails
-    fn get_basic_lattice_default(&mut self) -> PyResult<Option<crate::lat::PyBasicLattice>> {
-        self.get_basic_lattice(Some(true))
+    fn get_basic_lattice_default(
+        &mut self,
+        py: Python<'_>,
+    ) -> PyResult<Option<crate::lat::PyBasicLattice>> {
+        self.get_basic_lattice(py, Some(true))
     }
 
     fn get_name(&self) -> String {
@@ -368,7 +445,7 @@ impl PyCongruenceLattice {
         self.inner.get_algebra_name().to_string()
     }
 
-    fn cg_partition(&self, part: &PyPartition) -> PyResult<PyPartition> {
+    fn cg_partition(&self, py: Python<'_>, part: &PyPartition) -> PyResult<PyPartition> {
         if part.inner.universe_size() != self.inner.alg_size() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "partition universe size {} does not match algebra size {}",
@@ -376,9 +453,12 @@ impl PyCongruenceLattice {
                 self.inner.alg_size()
             )));
         }
-        Ok(PyPartition {
-            inner: self.inner.cg_partition(&part.inner),
-        })
+        ua_py(
+            py,
+            self.inner
+                .cg_partition_checked(&part.inner)
+                .map(|inner| PyPartition { inner }),
+        )
     }
 
     fn is_total(&self) -> bool {
@@ -397,50 +477,53 @@ impl PyCongruenceLattice {
         self.inner.universe_found()
     }
 
-    fn join_irreducible(&mut self, part: &PyPartition) -> bool {
-        self.inner.join_irreducible(&part.inner)
+    fn join_irreducible(&mut self, py: Python<'_>, part: &PyPartition) -> PyResult<bool> {
+        ua_py(py, self.inner.join_irreducible_checked(&part.inner))
     }
 
-    fn meet_irreducible(&mut self, part: &PyPartition) -> bool {
-        self.inner.meet_irreducible(&part.inner)
+    fn meet_irreducible(&mut self, py: Python<'_>, part: &PyPartition) -> PyResult<bool> {
+        ua_py(py, self.inner.meet_irreducible_checked(&part.inner))
     }
 
-    fn join_prime(&mut self, beta: &PyPartition) -> bool {
-        self.inner.join_prime(&beta.inner)
+    fn join_prime(&mut self, py: Python<'_>, beta: &PyPartition) -> PyResult<bool> {
+        ua_py(py, self.inner.join_prime_checked(&beta.inner))
     }
 
-    fn lower_star(&mut self, beta: &PyPartition) -> Option<PyPartition> {
-        self.inner
-            .lower_star(&beta.inner)
-            .map(|p| PyPartition { inner: p })
+    fn lower_star(&mut self, py: Python<'_>, beta: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .lower_star_checked(&beta.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn is_smaller_than(&mut self, size: usize) -> bool {
-        self.inner.is_smaller_than(size)
+    fn is_smaller_than(&mut self, py: Python<'_>, size: usize) -> PyResult<bool> {
+        ua_py(py, self.inner.is_smaller_than_checked(size))
     }
 
-    fn is_drawable(&mut self) -> bool {
-        self.inner.is_drawable()
+    fn is_drawable(&mut self, py: Python<'_>) -> PyResult<bool> {
+        ua_py(py, self.inner.is_drawable_checked())
     }
 
     fn set_description(&mut self, desc: Option<String>) {
         self.inner.set_description(desc.unwrap_or_default());
     }
 
-    fn make_universe(&mut self) {
-        self.inner.make_universe();
+    fn make_universe(&mut self, py: Python<'_>) -> PyResult<()> {
+        ua_py(py, self.inner.make_universe_with_limit_checked(usize::MAX))
     }
 
-    fn make_principals(&mut self) {
-        self.inner.make_principals();
+    fn make_principals(&mut self, py: Python<'_>) -> PyResult<()> {
+        ua_py(py, self.inner.make_principals_checked())
     }
 
-    fn make_atoms(&mut self) {
-        self.inner.make_atoms();
+    fn make_atoms(&mut self, py: Python<'_>) -> PyResult<()> {
+        ua_py(py, self.inner.make_atoms_checked())
     }
 
-    fn make_join_irreducibles(&mut self) {
-        self.inner.make_join_irreducibles();
+    fn make_join_irreducibles(&mut self, py: Python<'_>) -> PyResult<()> {
+        ua_py(py, self.inner.make_join_irreducibles_checked())
     }
 
     fn get_universe_list(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
@@ -465,25 +548,21 @@ impl PyCongruenceLattice {
         a.inner.leq(&b.inner)
     }
 
-    fn input_size(&mut self) -> i32 {
+    fn input_size(&mut self, py: Python<'_>) -> PyResult<i32> {
         use uacalc::alg::Algebra;
-        let _ = self.inner.con_cardinality();
-        Algebra::input_size(&self.inner)
+        ua_py(py, self.inner.con_cardinality_checked())?;
+        Ok(Algebra::input_size(&self.inner))
     }
 
-    fn upper_covers_map(&mut self) -> Vec<(PyPartition, Vec<PyPartition>)> {
-        self.inner
-            .upper_covers_map()
+    fn upper_covers_map(
+        &mut self,
+        py: Python<'_>,
+    ) -> PyResult<Vec<(PyPartition, Vec<PyPartition>)>> {
+        let map = ua_py(py, self.inner.upper_covers_map_checked())?;
+        Ok(map
             .iter()
-            .map(|(k, vs)| {
-                (
-                    PyPartition { inner: k.clone() },
-                    vs.iter()
-                        .map(|p| PyPartition { inner: p.clone() })
-                        .collect(),
-                )
-            })
-            .collect()
+            .map(|(k, vs)| (PyPartition { inner: k.clone() }, py_partitions(vs)))
+            .collect())
     }
 
     fn join_irreducibles_found(&self) -> bool {
@@ -615,7 +694,9 @@ impl PyCongruenceLatticeIntArray {
 
     fn cardinality(&mut self, py: Python<'_>) -> PyResult<usize> { self.con_cardinality(py) }
 
-    fn is_distributive(&mut self) -> bool { self.inner.is_distributive() }
+    fn is_distributive(&mut self, py: Python<'_>) -> PyResult<bool> {
+        ua_py(py, self.inner.is_distributive_checked())
+    }
 
     fn get_description(&self) -> String { self.inner.get_description() }
 
@@ -630,64 +711,92 @@ impl PyCongruenceLatticeIntArray {
         }
     }
 
-    fn generating_pair(&mut self, partition: &PyPartition) -> Option<PyIntArray> {
-        self.inner.generating_pair(&partition.inner).map(|ia| PyIntArray { inner: ia })
+    fn generating_pair(&mut self, py: Python<'_>, partition: &PyPartition) -> PyResult<Option<PyIntArray>> {
+        ua_py(
+            py,
+            self.inner
+                .generating_pair_checked(&partition.inner)
+                .map(|opt| opt.map(|ia| PyIntArray { inner: ia })),
+        )
     }
 
-    fn find_coatom_above(&mut self, partition: &PyPartition) -> PyPartition {
-        PyPartition { inner: self.inner.find_coatom_above(&partition.inner) }
+    fn find_coatom_above(&mut self, py: Python<'_>, partition: &PyPartition) -> PyResult<PyPartition> {
+        ua_py(
+            py,
+            self.inner
+                .find_coatom_above_checked(&partition.inner)
+                .map(|p| PyPartition { inner: p }),
+        )
     }
 
-    fn find_join_irred(&mut self, a: &PyPartition, b: &PyPartition) -> Option<PyPartition> {
-        self.inner.find_join_irred(&a.inner, &b.inner).map(|p| PyPartition { inner: p })
+    fn find_join_irred(&mut self, py: Python<'_>, a: &PyPartition, b: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_join_irred_checked(&a.inner, &b.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn find_meet_irred(&mut self, a: &PyPartition, b: &PyPartition) -> Option<PyPartition> {
-        self.inner.find_meet_irred(&a.inner, &b.inner).map(|p| PyPartition { inner: p })
+    fn find_meet_irred(&mut self, py: Python<'_>, a: &PyPartition, b: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_meet_irred_checked(&a.inner, &b.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn join_irreducibles(&mut self) -> Vec<PyPartition> {
-        use uacalc::alg::conlat::CongruenceLattice;
-        let jis: &Vec<uacalc::alg::conlat::partition::Partition> = CongruenceLattice::join_irreducibles(&mut self.inner);
-        jis.iter().map(|p| PyPartition { inner: p.clone() }).collect()
+    fn join_irreducibles(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        py.detach(|| {
+            let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+            self.inner
+                .join_irreducibles_checked()
+                .map(|jis| py_partitions(jis))
+        })
+        .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
     fn principals(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
         match self.inner.principals_checked() {
-            Ok(parts) => Ok(parts.iter().map(|p| PyPartition { inner: p.clone() }).collect()),
+            Ok(parts) => Ok(py_partitions(parts)),
             Err(e) => Err(crate::resource::ua_to_py(e, py)),
         }
     }
 
-    fn atoms(&mut self) -> Vec<PyPartition> {
-        use uacalc::alg::conlat::CongruenceLattice;
-        let atoms: &Vec<uacalc::alg::conlat::partition::Partition> = CongruenceLattice::atoms(&mut self.inner);
-        atoms.iter().map(|p| PyPartition { inner: p.clone() }).collect()
+    fn atoms(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(py, self.inner.atoms_checked().map(|atoms| py_partitions(atoms)))
     }
 
-    fn meet_irreducibles(&mut self) -> Vec<PyPartition> {
-        use uacalc::alg::conlat::CongruenceLattice;
-        let mis: &Vec<uacalc::alg::conlat::partition::Partition> = CongruenceLattice::meet_irreducibles(&mut self.inner);
-        mis.iter().map(|p| PyPartition { inner: p.clone() }).collect()
+    fn meet_irreducibles(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        py.detach(|| {
+            let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+            self.inner
+                .meet_irreducibles_checked()
+                .map(|mis| py_partitions(mis))
+        })
+        .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
-    fn join_irreducibles_po(&mut self) -> PyResult<crate::lat::PyOrderedSetPartition> {
+    fn join_irreducibles_po(&mut self, py: Python<'_>) -> PyResult<crate::lat::PyOrderedSetPartition> {
         use uacalc::alg::conlat::CongruenceLattice;
+        ua_py(py, self.inner.join_irreducibles_checked().map(|_| ()))?;
         match CongruenceLattice::join_irreducibles_po(&mut self.inner) {
             Ok(ordered_set) => Ok(crate::lat::PyOrderedSetPartition {
                 inner: std::sync::Arc::new(std::sync::Mutex::new(ordered_set)),
             }),
-            Err(e) => Err(PyRuntimeError::new_err(format!("Failed to create OrderedSet: {}", e))),
+            Err(e) => Err(crate::resource::limit_string_to_py(&e, py)),
         }
     }
 
-    fn meet_irreducibles_po(&mut self) -> PyResult<crate::lat::PyOrderedSetPartition> {
+    fn meet_irreducibles_po(&mut self, py: Python<'_>) -> PyResult<crate::lat::PyOrderedSetPartition> {
         use uacalc::alg::conlat::CongruenceLattice;
+        ua_py(py, self.inner.meet_irreducibles_checked().map(|_| ()))?;
         match CongruenceLattice::meet_irreducibles_po(&mut self.inner) {
             Ok(ordered_set) => Ok(crate::lat::PyOrderedSetPartition {
                 inner: std::sync::Arc::new(std::sync::Mutex::new(ordered_set)),
             }),
-            Err(e) => Err(PyRuntimeError::new_err(format!("Failed to create OrderedSet: {}", e))),
+            Err(e) => Err(crate::resource::limit_string_to_py(&e, py)),
         }
     }
 
@@ -700,7 +809,13 @@ impl PyCongruenceLatticeIntArray {
         .map_err(|e| crate::resource::ua_to_py(e, py))
     }
 
-    fn permutability_level(&mut self) -> i32 { self.inner.permutability_level() }
+    fn permutability_level(&mut self, py: Python<'_>) -> PyResult<i32> {
+        py.detach(|| {
+            let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+            self.inner.permutability_level_checked()
+        })
+        .map_err(|e| crate::resource::ua_to_py(e, py))
+    }
 
     fn cg(&mut self, py: Python<'_>, a: usize, b: usize) -> PyResult<PyPartition> {
         match self.inner.cg_checked(a, b) {
@@ -709,42 +824,49 @@ impl PyCongruenceLatticeIntArray {
         }
     }
 
-    fn complements(&mut self, partition: &PyPartition) -> Vec<PyPartition> {
-        self.inner
-            .complements(&partition.inner)
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn complements(&mut self, py: Python<'_>, partition: &PyPartition) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .complements_checked(&partition.inner)
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
-    fn find_principal_chain(&mut self) -> Vec<PyPartition> {
-        self.inner
-            .find_principal_chain()
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn find_principal_chain(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_principal_chain_checked()
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
-    fn find_upper_cover(&mut self, congr: &PyPartition) -> Option<PyPartition> {
-        self.inner
-            .find_upper_cover(&congr.inner)
-            .map(|p| PyPartition { inner: p })
+    fn find_upper_cover(&mut self, py: Python<'_>, congr: &PyPartition) -> PyResult<Option<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_upper_cover_checked(&congr.inner)
+                .map(|opt| opt.map(|p| PyPartition { inner: p })),
+        )
     }
 
-    fn irredundant_meet_decomposition(&mut self) -> Vec<PyPartition> {
-        self.inner
-            .irredundant_meet_decomposition()
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn irredundant_meet_decomposition(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .irredundant_meet_decomposition_checked()
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
-    fn find_maximal_chain(&mut self) -> Vec<PyPartition> {
-        self.inner
-            .find_maximal_chain()
-            .into_iter()
-            .map(|p| PyPartition { inner: p })
-            .collect()
+    fn find_maximal_chain(&mut self, py: Python<'_>) -> PyResult<Vec<PyPartition>> {
+        ua_py(
+            py,
+            self.inner
+                .find_maximal_chain_checked()
+                .map(|parts| parts.into_iter().map(|p| PyPartition { inner: p }).collect()),
+        )
     }
 
     fn idempotent_polynomials(&mut self) -> PyResult<Vec<PyIntArray>> {

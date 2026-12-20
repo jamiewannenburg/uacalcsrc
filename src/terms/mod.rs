@@ -1040,9 +1040,7 @@ impl Taylor {
         
         let mut seq = vec![0; pow as usize];
         use crate::util::sequence_generator::SequenceGenerator;
-        use crate::util::array_incrementor::ArrayIncrementor;
         
-        let mut c: i64 = 0;
         loop {
             // Create incrementor, increment, then drop it so we can read seq
             let has_next = {
@@ -1053,11 +1051,6 @@ impl Taylor {
             if !has_next {
                 break;
             }
-            
-            if c % 1000000 == 0 {
-                println!("c = {}", c);
-            }
-            c += 1;
             
             let mut ok = true;
             for eq in inteqs {

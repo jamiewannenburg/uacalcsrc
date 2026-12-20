@@ -254,11 +254,6 @@ impl CloserTiming {
                 if let Some(ref report) = self.report {
                     report.set_time_left(&time_str);
                 }
-                
-                println!("{}", time_str);
-                println!("msPerApp = {}", self.ms_per_app);
-                println!("funcAppsNeeded: {}", self.apps_needed);
-                println!("appsSoFar: {}", self.apps_this_pass);
             }
         } else if self.local_apps.load(Ordering::SeqCst) as u64 > THIRD_COUNT {
             self.local_apps.store(0, Ordering::SeqCst);

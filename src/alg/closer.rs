@@ -986,7 +986,6 @@ where
 
             // Verify we have operations
             if num_ops == 0 {
-                eprintln!("WARNING: No operations available for closure computation");
                 break;
             }
 
@@ -1477,10 +1476,9 @@ where
                                     }
                                 }
                             }
-                            Err(e) => {
+                            Err(_) => {
                                 // Operation failed - continue to next combination
                                 // This might happen for malformed operations
-                                eprintln!("WARNING: Operation value_at_arrays failed: {}", e);
                             }
                         }
                     }
@@ -1628,18 +1626,12 @@ where
                             }
                         }
                     }
-                    Err(e) => {
-                        eprintln!(
-                            "DEBUG_CLOSURE_POWER: Error evaluating nullary op {}: {}",
-                            op.symbol().name(),
-                            e
-                        );
-                    }
+                    Err(_) => {}
                 }
             }
         }
 
-        for (i, arr) in constants_vec.iter().enumerate() {
+        for arr in constants_vec.iter() {
             if su.insert(arr.clone()) {
                 self.ans.push(arr.clone());
                 raw_list.push(arr.as_slice().to_vec());
@@ -1660,12 +1652,6 @@ where
                             Box::new(NonVariableTerm::make_constant_term(symbol)) as Box<dyn Term>;
                         term_map.insert(arr.clone(), constant_term);
                     } else {
-                        // This shouldn't happen, but if it does, we should still add a term
-                        // to avoid the "No term found" error later. Create a dummy constant term.
-                        eprintln!(
-                            "WARNING: No symbol found for constant {:?}, creating dummy term",
-                            arr
-                        );
                         // We can't create a term without a symbol, so we'll skip adding to term_map
                         // But this means we'll get an error later if this constant is used as an argument
                         // The proper fix would be to ensure constant_to_symbol is always populated
@@ -1775,7 +1761,6 @@ where
 
             // Ensure we have operations to process
             if k == 0 {
-                eprintln!("DEBUG_CLOSURE_POWER: WARNING - No operations to process!");
                 break;
             }
 
@@ -1868,12 +1853,7 @@ where
                                 Ok(val) => {
                                     v_raw[j] = val;
                                 }
-                                Err(e) => {
-                                    eprintln!(
-                                        "WARNING: Operation {} int_value_at failed: {}",
-                                        symbols[i].name(),
-                                        e
-                                    );
+                                Err(_) => {
                                     break;
                                 }
                             }
@@ -1903,8 +1883,6 @@ where
                                         if let Some(term) = term_map.get(arg_elem) {
                                             children.push(term.clone_box());
                                         } else {
-                                            // This shouldn't happen - all arguments should have terms
-                                            eprintln!("WARNING: No term found for argument at index {} (element: {:?})", idx_usize, arg_elem);
                                             // fail gracefully
                                             return Err(UaError::message(format!(
                                                 "No term found for argument at index {} (element: {:?})",
