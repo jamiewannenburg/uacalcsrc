@@ -33,6 +33,7 @@ Documentation = "https://uacalc.org"
 [tool.maturin]
 module-name = "uacalc_lib"
 python-source = "python"
+python-packages = ["uacalc", "org"]
 manifest-path = "uacalc_lib/Cargo.toml"
 
 [project.optional-dependencies]
