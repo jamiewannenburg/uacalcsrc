@@ -196,6 +196,16 @@ impl OperationSymbol {
         map.remove(&arity);
     }
 
+    /// Reset generated-name counters for every arity.
+    ///
+    /// Used by tests so process-wide names such as `b_0` stay independent of
+    /// earlier `get_operation_symbol` calls in the same interpreter.
+    #[doc(hidden)]
+    pub fn reset_operation_symbol_counters() {
+        let mut map = CURRENT_SYM_INDEX_MAP.lock().unwrap();
+        map.clear();
+    }
+
     /// Java `String.hashCode()` over UTF-16 code units: `h = 31 * h + unit`.
     pub fn java_string_hash(s: &str) -> i32 {
         let mut h: i32 = 0;

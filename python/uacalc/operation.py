@@ -13,6 +13,7 @@ from uacalc._horner import (
     validate_arity,
 )
 from uacalc._universe import (
+    label_in_index,
     label_index_map,
     require_in_universe,
     universes_equal,
@@ -43,12 +44,12 @@ def _is_sequence(obj: Any) -> bool:
 
 def _is_universe_label(node: Any, index: dict[Any, int]) -> bool:
     if _is_text_sequence(node):
-        return node in index
+        return label_in_index(node, index)
     try:
         hash(node)
     except TypeError:
         return False
-    return node in index
+    return label_in_index(node, index)
 
 
 def _universe_prelude(
@@ -57,9 +58,10 @@ def _universe_prelude(
     index: dict[Any, int] | None = None,
 ) -> tuple[tuple[Any, ...], dict[Any, int]]:
     u = validate_universe(universe)
+    expected = label_index_map(u)
     if index is None:
-        return u, label_index_map(u)
-    if not universes_equal(tuple(index.keys()), u):
+        return u, expected
+    if index != expected:
         raise ValueError("index does not match universe")
     return u, index
 

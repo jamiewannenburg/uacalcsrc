@@ -1533,6 +1533,8 @@ class alg:
         @staticmethod
         def get_operation_symbol(arity: int) -> "alg.OperationSymbol": ...
         @staticmethod
+        def reset_operation_symbol_counters() -> None: ...
+        @staticmethod
         def join() -> "alg.OperationSymbol": ...
         @staticmethod
         def meet() -> "alg.OperationSymbol": ...
@@ -4848,7 +4850,7 @@ class alg:
     """
 
     @staticmethod
-    def weak_majority_term(algebra: "alg.BasicAlgebra") -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
+    def weak_majority_term(algebra: "alg.BasicAlgebra", is_idempotent: Optional[bool] = None) -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a weak majority term for the algebra.
 
     Args:
@@ -4881,7 +4883,7 @@ class alg:
     """
 
     @staticmethod
-    def jonsson_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
+    def jonsson_terms(algebra: "alg.BasicAlgebra", alvin_variant: bool = False) -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
     """Find Jonsson terms for the algebra.
 
     Args:
@@ -5032,6 +5034,13 @@ class alg:
 
     Returns:
         The local distributivity level, or -1 if (a,c) is not in the join
+    """
+
+    @staticmethod
+    def local_distributivity_level_alg(algebra: "alg.BasicAlgebra") -> int: ...
+    """Max local distributivity level over the algebra.
+
+    Java ``Malcev.localDistributivityLevel(SmallAlgebra)``.
     """
 
     @staticmethod

@@ -168,9 +168,16 @@ def weak_nu_term(alg: Any, arity: int) -> Term | None:
     return wnu_term(alg, arity)
 
 
-def weak_majority_term(alg: Any) -> Term | None:
-    """A weak majority term for ``alg``, or ``None``."""
-    return _call_term("weak_majority_term", alg)
+def weak_majority_term(alg: Any, is_idempotent: bool | None = None) -> Term | None:
+    """A weak majority term for ``alg``, or ``None``.
+
+    Java ``weakMajorityTerm(alg)`` searches as if the algebra were not
+    idempotent. Pass ``is_idempotent=True`` to use the faster idempotent
+    search (Java ``weakMajorityTerm(alg, true)``).
+    """
+    if is_idempotent is None:
+        return _call_term("weak_majority_term", alg)
+    return _call_term("weak_majority_term", alg, bool(is_idempotent))
 
 
 def semilattice_term(alg: Any) -> Term | None:
@@ -183,8 +190,13 @@ def difference_term(alg: Any) -> Term | None:
     return _call_term("difference_term", alg)
 
 
-def jonsson_terms(alg: Any) -> list[Term] | None:
-    """Jónsson terms for ``alg``, or ``None``."""
+def jonsson_terms(alg: Any, alvin_variant: bool = False) -> list[Term] | None:
+    """Jónsson terms for ``alg``, or ``None``.
+
+    Pass ``alvin_variant=True`` for Java ``jonssonTerms(alg, true)``.
+    """
+    if alvin_variant:
+        return _call_terms("jonsson_terms", alg, True)
     return _call_terms("jonsson_terms", alg)
 
 
@@ -282,8 +294,25 @@ def perm_level_idempotent(alg: Any) -> int:
     return int(_call_plain("perm_level_idempotent", alg))
 
 
-def local_distributivity_level(a: Any, b: Any, c: Any, alg: Any) -> int:
-    """Local distributivity level of labels ``a``, ``b``, ``c``."""
+def local_distributivity_level(
+    a: Any,
+    b: Any = None,
+    c: Any = None,
+    alg: Any = None,
+) -> int:
+    """Local distributivity level.
+
+    ``local_distributivity_level(alg)`` is Java
+    ``Malcev.localDistributivityLevel(SmallAlgebra)``.
+    ``local_distributivity_level(a, b, c, alg)`` is the triple overload.
+    """
+    if b is None and c is None and alg is None:
+        raw, _, _ = _algebra_parts(a)
+        return int(lib_call(_lib_alg().local_distributivity_level_alg, raw))
+    if b is None or c is None or alg is None:
+        raise TypeError(
+            "local_distributivity_level() expects (alg) or (a, b, c, alg)"
+        )
     raw, _, index = _algebra_parts(alg)
     ia = _index(index, a, what="a")
     ib = _index(index, b, what="b")

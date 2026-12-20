@@ -12,6 +12,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _TOOLS = _REPO_ROOT / "tools"
@@ -25,6 +27,28 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "smoke: import/structure checks")
     config.addinivalue_line("markers", "surface: public API surface checks")
     config.addinivalue_line("markers", "behavioral: exact functional parity with Java")
+
+
+def _reset_operation_symbol_counters() -> None:
+    try:
+        import uacalc_lib
+    except ImportError:
+        return
+    reset = getattr(
+        getattr(getattr(uacalc_lib, "alg", None), "OperationSymbol", None),
+        "reset_operation_symbol_counters",
+        None,
+    )
+    if callable(reset):
+        reset()
+
+
+@pytest.fixture(autouse=True)
+def reset_operation_symbol_counters():
+    """Keep process-wide names such as ``b_0`` independent across tests."""
+    _reset_operation_symbol_counters()
+    yield
+    _reset_operation_symbol_counters()
 
 
 _PYTHON_DIR = _REPO_ROOT / "python"

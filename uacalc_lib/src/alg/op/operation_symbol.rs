@@ -101,6 +101,15 @@ impl PyOperationSymbol {
         }
     }
 
+    /// Reset generated operation-symbol counters for every arity.
+    ///
+    /// Test helper so process-wide names such as ``b_0`` do not depend on
+    /// earlier ``get_operation_symbol`` calls in the same interpreter.
+    #[staticmethod]
+    fn reset_operation_symbol_counters() {
+        uacalc::alg::op::OperationSymbol::reset_operation_symbol_counters();
+    }
+
     /// Get the JOIN constant (binary operation).
     #[staticmethod]
     fn join() -> Self {
