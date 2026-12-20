@@ -8,12 +8,14 @@ use crate::alg::convert::{algebra_type_java_name, ops_to_basic_algebra, operatio
 use crate::alg::{PyBasicAlgebra, PySubalgebraLattice};
 use crate::alg::conlat::congruence_lattice::PyCongruenceLattice;
 use crate::alg::op::similarity_type::PySimilarityType;
+use crate::alg::universe_map::PyUniverseMap;
 
 /// Python wrapper for ProductAlgebra
 #[pyclass(skip_from_py_object)]
 pub struct PyProductAlgebra {
     inner: uacalc::alg::ProductAlgebra,
     factors: Vec<uacalc::alg::BasicAlgebra<i32>>,
+    factor_maps: Vec<Option<PyUniverseMap>>,
 }
 
 #[pymethods]
@@ -27,13 +29,21 @@ impl PyProductAlgebra {
 
         let factors: Vec<uacalc::alg::BasicAlgebra<i32>> =
             algebras.iter().map(|alg| alg.inner.clone()).collect();
+        let factor_maps: Vec<Option<PyUniverseMap>> = algebras
+            .iter()
+            .map(|alg| alg.element_map().cloned())
+            .collect();
         let rust_algebras: Vec<Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>> = factors
             .iter()
             .map(|alg| Box::new(alg.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>)
             .collect();
 
         match uacalc::alg::ProductAlgebra::new_safe(name, rust_algebras) {
-            Ok(inner) => Ok(PyProductAlgebra { inner, factors }),
+            Ok(inner) => Ok(PyProductAlgebra {
+                inner,
+                factors,
+                factor_maps,
+            }),
             Err(e) => Err(PyValueError::new_err(e)),
         }
     }
@@ -165,7 +175,10 @@ impl PyProductAlgebra {
     fn factors(&self) -> Vec<PyBasicAlgebra> {
         self.factors
             .iter()
-            .map(|alg| PyBasicAlgebra::from_inner(alg.clone()))
+            .zip(self.factor_maps.iter())
+            .map(|(alg, map)| {
+                PyBasicAlgebra::from_inner_with_optional_map(alg.clone(), map.clone())
+            })
             .collect()
     }
 
@@ -178,9 +191,15 @@ impl PyProductAlgebra {
     }
 
     fn projection(&self, k: usize) -> PyResult<PyBasicAlgebra> {
-        self.factors.get(k).map(|alg| PyBasicAlgebra::from_inner(alg.clone())).ok_or_else(|| {
-            PyValueError::new_err(format!("projection index {} out of range", k))
-        })
+        self.factors
+            .get(k)
+            .zip(self.factor_maps.get(k))
+            .map(|(alg, map)| {
+                PyBasicAlgebra::from_inner_with_optional_map(alg.clone(), map.clone())
+            })
+            .ok_or_else(|| {
+                PyValueError::new_err(format!("projection index {} out of range", k))
+            })
     }
 
     /// Java stub: always null.
@@ -230,7 +249,7 @@ impl PyProductAlgebra {
     }
 
     pub(crate) fn from_inner(inner: uacalc::alg::ProductAlgebra) -> Self {
-        let factors = inner
+        let factors: Vec<_> = inner
             .factors()
             .iter()
             .map(|alg| {
@@ -243,7 +262,12 @@ impl PyProductAlgebra {
                 )
             })
             .collect();
-        PyProductAlgebra { inner, factors }
+        let factor_maps = vec![None; factors.len()];
+        PyProductAlgebra {
+            inner,
+            factors,
+            factor_maps,
+        }
     }
 
     pub(crate) fn clone_inner(&self) -> uacalc::alg::ProductAlgebra {

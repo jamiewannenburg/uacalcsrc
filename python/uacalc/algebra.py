@@ -29,8 +29,86 @@ def _is_default_int_universe(universe: tuple[Any, ...]) -> bool:
     return all(type(x) is int and x == i for i, x in enumerate(universe))
 
 
+def _freeze_label(value: Any) -> Any:
+    """Convert list-shaped lib labels to hashable tuples."""
+    if isinstance(value, list):
+        return tuple(_freeze_label(item) for item in value)
+    return value
+
+
+def _lib_factor_algebras(raw: Any) -> list[Any] | None:
+    """Return product/power factor algebras when the lib object exposes them."""
+    if hasattr(raw, "factors"):
+        factors = raw.factors()
+        if factors:
+            return list(factors)
+    if hasattr(raw, "get_root") and hasattr(raw, "get_power"):
+        root = raw.get_root()
+        power = int(raw.get_power())
+        if power > 0:
+            return [root] * power
+    return None
+
+
+def _lib_universe_labels(raw: Any) -> tuple[Any, ...]:
+    """Universe labels from a ``uacalc_lib`` algebra object.
+
+    Product and power elements are Horner index tuples; those indices are
+    mapped through the factor universes so custom and nested labels survive.
+    Quotient representatives are parent indices and are mapped through the
+    super-algebra universe.
+    """
+    factors = _lib_factor_algebras(raw)
+    if (
+        factors is not None
+        and hasattr(raw, "get_element_tuple")
+        and hasattr(raw, "cardinality")
+    ):
+        factor_universes = [_lib_universe_labels(factor) for factor in factors]
+        labels: list[Any] = []
+        for k in range(int(raw.cardinality())):
+            idxs = raw.get_element_tuple(k)
+            labels.append(
+                tuple(
+                    factor_universes[i][int(idxs[i])]
+                    for i in range(len(factor_universes))
+                )
+            )
+        return tuple(labels)
+
+    if hasattr(raw, "get_universe"):
+        raw_u = raw.get_universe()
+        if raw_u is not None:
+            return tuple(_freeze_label(item) for item in raw_u)
+
+    if (
+        hasattr(raw, "representatives")
+        and hasattr(raw, "super_algebra")
+        and not hasattr(raw, "get_universe")
+    ):
+        super_labels = _lib_universe_labels(raw.super_algebra())
+        return tuple(super_labels[int(rep)] for rep in raw.representatives())
+
+    if hasattr(raw, "get_universe_list"):
+        listed = raw.get_universe_list()
+        if listed is not None:
+            return tuple(_freeze_label(item) for item in listed)
+    n = int(raw.cardinality())
+    if hasattr(raw, "get_element"):
+        labels = [_freeze_label(raw.get_element(i)) for i in range(n)]
+        try:
+            return validate_universe(labels)
+        except (TypeError, ValueError):
+            return tuple(range(n))
+    return tuple(range(n))
+
+
 class Algebra:
-    """A finitary algebra on a fixed universe."""
+    """A finitary algebra on a fixed universe.
+
+    Equality is identity-based (the Python default). Two independently
+    constructed algebras with the same tables are not ``==``.
+    """
 
     __slots__ = ("_name", "_universe", "_operations", "_raw")
 
@@ -131,7 +209,7 @@ class Algebra:
 
     @classmethod
     def from_uacalc_lib(cls, raw: Any, *, universe: Sequence[Any] | None = None) -> Algebra:
-        raw_u = tuple(raw.get_universe())
+        raw_u = validate_universe(_lib_universe_labels(raw))
         if universe is None:
             u = raw_u
         else:
@@ -143,6 +221,11 @@ class Algebra:
         index = label_index_map(u)
         op_map: dict[str, Operation] = {}
         for lib_op in raw.operations():
+            if not hasattr(lib_op, "int_value_at"):
+                raise TypeError(
+                    "lib operation does not support int_value_at; "
+                    "convert the algebra to BasicAlgebra before wrapping"
+                )
             sym = lib_op.symbol()
             op_name = sym.name()
             if op_name in op_map:
@@ -150,11 +233,21 @@ class Algebra:
             op_map[op_name] = Operation._from_lib(op_name, u, index, lib_op)
 
         raw_name = raw.name()
+        name = raw_name if raw_name else None
+        BasicAlgebra = _basic_algebra_type()
+        if isinstance(raw, BasicAlgebra) and universe is None:
+            labeled = raw
+        else:
+            labeled = BasicAlgebra(
+                name if name is not None else "",
+                list(u),
+                [op.to_uacalc_lib() for op in op_map.values()],
+            )
         return cls._assemble(
             u,
             op_map,
-            name=raw_name if raw_name else None,
-            raw=raw,
+            name=name,
+            raw=labeled,
         )
 
     @classmethod
@@ -187,6 +280,72 @@ class Algebra:
                 f"Algebra({label!r}, |A|={len(self._universe)}, operations={n_ops})"
             )
         return f"Algebra(|A|={len(self._universe)}, operations={n_ops})"
+
+    def __mul__(self, other: object) -> Algebra:
+        from uacalc.constructions import product
+
+        if not isinstance(other, Algebra):
+            return NotImplemented
+        return product(self, other)
+
+    def __pow__(self, n: object) -> Algebra:
+        from uacalc.constructions import power
+
+        if isinstance(n, bool) or not isinstance(n, int):
+            return NotImplemented
+        return power(self, n)
+
+    def __truediv__(self, congruence: object) -> Algebra:
+        from uacalc.constructions import quotient
+
+        return quotient(self, congruence)
+
+    def product(self, other: Algebra, *others: Algebra, name: str | None = None) -> Algebra:
+        from uacalc.constructions import product
+
+        return product(self, other, *others, name=name)
+
+    def power(self, n: int, name: str | None = None) -> Algebra:
+        from uacalc.constructions import power
+
+        return power(self, n, name=name)
+
+    def quotient(self, congruence: Any, *, name: str | None = None) -> Algebra:
+        from uacalc.constructions import quotient
+
+        return quotient(self, congruence, name=name)
+
+    def subalgebra(
+        self,
+        generators: Any,
+        *,
+        closed: bool = False,
+        name: str | None = None,
+    ) -> Algebra:
+        from uacalc.constructions import subalgebra
+
+        return subalgebra(self, generators, closed=closed, name=name)
+
+    def reduct(self, ops: Any, *, name: str | None = None) -> Algebra:
+        from uacalc.constructions import reduct
+
+        return reduct(self, ops, name=name)
+
+    def homomorphic_image(self, phi: Any, *, name: str | None = None) -> Algebra:
+        from uacalc.constructions import homomorphic_image
+
+        return homomorphic_image(self, phi, name=name)
+
+    def subdirect_product(
+        self,
+        other: Algebra,
+        *others: Algebra,
+        generators: Any,
+        name: str | None = None,
+    ) -> Algebra:
+        from uacalc.constructions import subdirect_product
+
+        return subdirect_product(self, other, *others, generators=generators, name=name)
 
 
 def load(path: str | Path) -> Algebra:
