@@ -13,7 +13,7 @@ import uacalc._bridge as bridge
 from uacalc._bridge import lib_call, translate_lib_exception
 
 
-_PHASE0_SUBMODULES = frozenset({"errors"})
+_PHASE0_SUBMODULES = frozenset({"algebra", "errors", "operation"})
 
 
 def _non_private_names(mod) -> set[str]:

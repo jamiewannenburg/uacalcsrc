@@ -6,6 +6,7 @@ Import :mod:`uacalc_lib` directly when you need the low-level binding surface
 phase by phase; see ``docs/python_api_design.md``.
 """
 
+from uacalc.algebra import Algebra, load, save
 from uacalc.errors import (
     LimitError,
     MemoryLimitError,
@@ -13,16 +14,21 @@ from uacalc.errors import (
     TimeLimitError,
     UACalcError,
 )
+from uacalc.operation import Operation
 
 __version__ = "0.1.1"
 __author__ = "UACalc Contributors"
 __license__ = "MIT"
 
 __all__ = [
+    "Algebra",
     "LimitError",
     "MemoryLimitError",
+    "Operation",
     "SizeLimitError",
     "TimeLimitError",
     "UACalcError",
     "__version__",
+    "load",
+    "save",
 ]
