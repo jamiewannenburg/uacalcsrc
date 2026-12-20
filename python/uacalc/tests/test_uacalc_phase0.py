@@ -13,7 +13,9 @@ import uacalc._bridge as bridge
 from uacalc._bridge import lib_call, translate_lib_exception
 
 
-_ALLOWED_PUBLIC_SUBMODULES = frozenset({"algebra", "errors", "io", "operation"})
+_ALLOWED_PUBLIC_SUBMODULES = frozenset(
+    {"algebra", "errors", "io", "malcev", "operation", "terms"}
+)
 
 
 def _non_private_names(mod) -> set[str]:
