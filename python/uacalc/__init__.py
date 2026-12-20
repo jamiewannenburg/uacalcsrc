@@ -7,6 +7,15 @@ phase by phase; see ``docs/python_api_design.md``.
 """
 
 from uacalc.algebra import Algebra
+from uacalc.constructions import (
+    homomorphic_image,
+    power,
+    product,
+    quotient,
+    reduct,
+    subalgebra,
+    subdirect_product,
+)
 from uacalc.io import load, save
 from uacalc.errors import (
     LimitError,
@@ -15,6 +24,7 @@ from uacalc.errors import (
     TimeLimitError,
     UACalcError,
 )
+from . import limits
 from uacalc.operation import Operation
 from uacalc.terms import (
     Eq,
@@ -46,12 +56,20 @@ __all__ = [
     "TimeLimitError",
     "UACalcError",
     "__version__",
+    "homomorphic_image",
+    "limits",
     "load",
     "malcev",
     "op",
     "parse_eq",
     "parse_term",
+    "power",
+    "product",
+    "quotient",
+    "reduct",
     "save",
+    "subalgebra",
+    "subdirect_product",
     "term_ops",
     "vars",
 ]

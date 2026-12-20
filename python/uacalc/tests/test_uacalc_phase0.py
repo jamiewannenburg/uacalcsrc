@@ -14,7 +14,16 @@ from uacalc._bridge import lib_call, translate_lib_exception
 
 
 _ALLOWED_PUBLIC_SUBMODULES = frozenset(
-    {"algebra", "errors", "io", "malcev", "operation", "terms"}
+    {
+        "algebra",
+        "constructions",
+        "errors",
+        "io",
+        "limits",
+        "malcev",
+        "operation",
+        "terms",
+    }
 )
 
 
