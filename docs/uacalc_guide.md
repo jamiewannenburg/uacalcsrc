@@ -151,9 +151,8 @@ L2 = ua.Algebra(
 assert ua.malcev.majority_term(L2) is not None
 # Java weakMajorityTerm(alg) searches as if the algebra were not idempotent.
 wm = ua.malcev.weak_majority_term(L2)
-assert wm is None or isinstance(wm, ua.Term)
-wm_idem = ua.malcev.weak_majority_term(L2, True)
-assert wm_idem is None or isinstance(wm_idem, ua.Term)
+assert str(wm) == "join(x,join(y,z))"
+assert str(ua.malcev.weak_majority_term(L2, True)) == "join(x,join(y,z))"
 ```
 
 ## Free algebras and equations that separate varieties
@@ -229,19 +228,61 @@ except ua.SizeLimitError as err:
 
 Limit failures raise `ua.TimeLimitError`, `ua.MemoryLimitError`, or `ua.SizeLimitError`. The memory and size errors subclass `MemoryError`; the time error subclasses `TimeoutError`. Several constructors also accept per-call `timeout=`, `memory_mb=`, and `max_size=` keyword arguments.
 
-## Lattices (Phase 3, forthcoming)
+## Congruences, subalgebras, and lattices
 
-Congruence and subalgebra lattices are not on `master` yet. After Phase 3 lands, the intended surface is:
+`A.con()` and `A.sub()` return lightweight lattice views. `.lat()` converts a view, or a lattice algebra, to a plain `Algebra` with `join` and `meet`. Standalone tools live in `ua.lat`.
 
 ```python
-# Placeholder — these names are not available until Phase 3 lands.
-# lat_con = A.con()
-# lat_sub = A.sub()
-# L = lat_con.lat()
-# ua.lat.join_irreducibles(L)
+import uacalc as ua
+
+C3 = ua.Algebra([0, 1, 2], {"+": lambda x, y: (x + y) % 3}, name="C3")
+con = C3.con()
+sub = C3.sub()
+assert con.cardinality() == 2
+assert con.is_simple() is True
+assert sub.cardinality() == 3
+assert sub.sg([1]) == frozenset({0, 1, 2})
+
+L = con.lat()
+assert L.cardinality() == 2
+assert set(L.operations) == {"join", "meet"}
+assert ua.lat.is_distributive(con) is True
+assert ua.lat.congruence_representatives(C3) == (0, 1, 2)
+assert ua.lat.congruence_representatives(C3, con.one()) == (0,)
 ```
 
-Until then, use the constructions and free-algebra tools above.
+Classic lattices such as `M3` can be given as `join`/`meet` algebras:
+
+```python
+import uacalc as ua
+
+M3 = ua.Algebra(
+    [0, 1, 2, 3, 4],
+    {
+        "join": [
+            [0, 1, 2, 3, 4],
+            [1, 1, 4, 4, 4],
+            [2, 4, 2, 4, 4],
+            [3, 4, 4, 3, 4],
+            [4, 4, 4, 4, 4],
+        ],
+        "meet": [
+            [0, 0, 0, 0, 0],
+            [0, 1, 0, 0, 1],
+            [0, 0, 2, 0, 2],
+            [0, 0, 0, 3, 3],
+            [0, 1, 2, 3, 4],
+        ],
+    },
+    name="M3",
+)
+assert M3.lat() is M3
+assert ua.lat.is_modular(M3) is True
+assert ua.lat.is_distributive(M3) is False
+assert ua.lat.join_irreducibles(M3) == (1, 2, 3)
+assert ua.lat.join(M3, 1, 2) == 4
+assert ua.lat.meet(M3, 1, 2) == 0
+```
 
 ## Low-level bindings
 

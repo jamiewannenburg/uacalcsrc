@@ -174,9 +174,10 @@ class TestTermOfLabelTypes:
     def test_none_and_mixed_base_labels_round_trip(self):
         base = ua.Algebra([None, 0, "a"], {"id": [None, 0, "a"]}, name="Mixed")
         F = ua.free_algebra(base, 1)
-        for element, term in zip(F.universe, F.terms(), strict=True):
-            assert F.term_of(element) == term
-            assert None in element or 0 in element or "a" in element
+        assert F.universe == ((None, 0, "a"),)
+        assert F.generators == ((None, 0, "a"),)
+        assert str(F.term_of((None, 0, "a"))) == "x"
+        assert F.term_of(F.universe[0]) == F.terms()[0]
         with pytest.raises(ValueError, match="not an element"):
             F.term_of((False,))
         with pytest.raises(ValueError, match="not an element"):

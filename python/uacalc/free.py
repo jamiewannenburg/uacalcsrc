@@ -114,15 +114,18 @@ class FreeAlgebra(Algebra):
 
     @property
     def universe(self) -> tuple[Any, ...]:
+        """Universe coordinate tuples, materializing a deferred universe if needed."""
         self._ensure_computed()
         return self._universe
 
     @property
     def operations(self) -> dict[str, Operation]:
+        """Copy of the operation map, materializing a deferred universe if needed."""
         self._ensure_computed()
         return dict(self._operations)
 
     def cardinality(self) -> int:
+        """Number of free-algebra elements, materializing a deferred universe if needed."""
         self._ensure_computed()
         return super().cardinality()
 

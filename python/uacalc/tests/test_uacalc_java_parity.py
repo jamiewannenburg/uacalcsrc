@@ -86,10 +86,17 @@ def _require_jython() -> None:
         pytest.skip("Jython or jars/uacalc.jar not available")
 
 
-def _run_jython(script: str, *, timeout: int = 120) -> str:
+def _run_jython(
+    script: str,
+    *,
+    timeout: int = 120,
+    extra_env: dict[str, str] | None = None,
+) -> str:
     _require_jython()
     env = os.environ.copy()
     env["CLASSPATH"] = str(JYTHON_JAR)
+    if extra_env:
+        env.update(extra_env)
     proc = subprocess.run(
         [str(JYTHON), "-c", script],
         cwd=REPO_ROOT,
@@ -747,25 +754,13 @@ def _java_free_record(filename: str) -> dict[str, Any]:
     cached = _JAVA_FREE_CACHE.get(filename)
     if cached is not None:
         return cached
-    _require_jython()
-    env = os.environ.copy()
-    env["CLASSPATH"] = str(JYTHON_JAR)
-    env["UACALC_PARITY_ALG"] = filename
-    proc = subprocess.run(
-        [str(JYTHON), "-c", _JAVA_FREE_SCRIPT],
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
-    if proc.returncode != 0:
-        raise AssertionError(
-            f"Jython failed ({proc.returncode}) for {filename}:\n{proc.stderr}\n{proc.stdout}"
+    rec = json.loads(
+        _run_jython(
+            _JAVA_FREE_SCRIPT,
+            timeout=90,
+            extra_env={"UACALC_PARITY_ALG": filename},
         )
-    lines = [line for line in proc.stdout.splitlines() if line.startswith("JSON:")]
-    assert lines, f"Jython produced no JSON payload for {filename}:\n{proc.stdout}\n{proc.stderr}"
-    rec = json.loads(lines[-1][len("JSON:") :])
+    )
     _JAVA_FREE_CACHE[filename] = rec
     return rec
 
