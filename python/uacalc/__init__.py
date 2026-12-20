@@ -15,6 +15,7 @@ from uacalc.errors import (
     TimeLimitError,
     UACalcError,
 )
+from . import lat
 from . import limits
 from uacalc.operation import Operation
 
@@ -31,6 +32,7 @@ __all__ = [
     "TimeLimitError",
     "UACalcError",
     "__version__",
+    "lat",
     "limits",
     "load",
     "save",
