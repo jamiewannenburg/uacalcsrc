@@ -15,18 +15,19 @@ The **recommended Python API** is the Pythonic package `uacalc` (import as `ua`)
 Install a release wheel or build from source (see [Quick Start](#quick-start)), then:
 
 ```python
+import tempfile
+from pathlib import Path
+
 import uacalc as ua
 
-# Define a finite algebra (universe labels are type-strict: True is not 1)
+# Define finite algebras (universe labels are type-strict: True is not 1)
+C2 = ua.Algebra([0, 1], {"+": lambda x, y: (x + y) % 2}, name="C2")
 C3 = ua.Algebra(
     universe=[0, 1, 2],
     ops={"+": lambda x, y: (x + y) % 3},
     name="C3",
 )
 assert C3.cardinality() == 3
-
-# Load bundled fixtures or your own .ua XML files (from a source checkout)
-C2 = ua.load("resources/algebras/cyclic2.ua")
 
 # Products, powers, subalgebras, quotients (+ methods on Algebra)
 P = C2 * C3
@@ -35,7 +36,9 @@ R = C3 / [[0], [1], [2]]  # equality congruence
 
 # Congruence / subalgebra lattices and lattice tools
 con = C3.con()
-L = con.lat()  # plain join/meet algebra via ua.lat.*
+L = con.lat()
+assert set(L.operations) == {"join", "meet"}
+assert ua.lat.is_distributive(con) is True
 
 # Terms and equations (prefix / parse strings when names are letters)
 x, y = ua.vars("x y")
@@ -49,7 +52,11 @@ assert ua.malcev.malcev_term(C3) is not None
 with ua.limits(timeout=30.0, memory_mb=2048):
     F = ua.free_algebra(C3, 2)
 
-ua.save(C3, "c3.ua")
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "c3.ua"
+    ua.save(C3, path)
+    loaded = ua.load(path)
+    assert loaded.cardinality() == 3
 ```
 
 Full narrative, examples, and design notes: **[`docs/uacalc_guide.md`](docs/uacalc_guide.md)**. Low-level PyO3 surface: `import uacalc_lib`. Legacy Java-style imports: `import org.uacalc...` (adapter layer).
@@ -61,11 +68,11 @@ Full narrative, examples, and design notes: **[`docs/uacalc_guide.md`](docs/uaca
 Pre-built wheels are available for installation without compilation from [GitHub Releases](https://github.com/jamiewannenburg/uacalcsrc/releases).
 
 ```bash
-# Install from GitHub Release (replace v0.0.2 with the latest version)
-pip install https://github.com/jamiewannenburg/uacalcsrc/releases/download/v0.0.2/uacalc-0.0.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+# Install from GitHub Release (pick the wheel for your platform and Python version)
+pip install https://github.com/jamiewannenburg/uacalcsrc/releases/download/v0.1.1/uacalc-0.1.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 ```
 
-**Note**: Replace `v0.0.1` with the latest release version and choose the appropriate wheel file for your platform and Python version. Available wheels support:
+**Note**: Replace the version tag and wheel filename as needed. Available wheels support:
 - **Linux**: x86_64 and aarch64 (manylinux2014)
 - **macOS**: x86_64 and arm64 (universal2)
 - **Windows**: x86_64
@@ -151,7 +158,8 @@ pip install uacalc_lib/target/wheels/uacalc-*.whl
 │   └── tests/                    # Python binding tests
 ├── python/uacalc/               # Python package structure
 │   ├── tests/                    # Python package tests
-│   └── uacalc_lib.pyi           # Type stubs
+│   └── (see python/uacalc_lib for bindings stubs)
+├── python/uacalc_lib/            # Native extension package + __init__.pyi
 ├── tests/                        # Rust application integration tests
 ├── benches/                      # Rust performance benchmarks
 ├── java_wrapper/                # Command-line wrappers for Java classes
@@ -254,15 +262,15 @@ cargo test
 # Run Python binding tests
 cargo test -p uacalc_lib
 
-# Run Python package tests
-cd python && python -m pytest
+# Run Python package tests (from repository root)
+pytest python/uacalc/tests
 
 # Run performance benchmarks
 cargo bench
 
 # Run all tests with coverage
 cargo test --all
-cd python && python -m pytest --cov=uacalc
+pytest python/uacalc/tests
 ```
 
 ### Test Categories
