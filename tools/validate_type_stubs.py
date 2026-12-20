@@ -130,7 +130,9 @@ def extract_runtime_exports() -> Optional[Dict[str, Set[str]]]:
         if name.startswith("_"):
             continue
         obj = getattr(uacalc_lib, name)
-        if callable(obj) and not inspect.ismodule(obj):
+        if inspect.ismodule(obj):
+            continue
+        if callable(obj) or isinstance(obj, type):
             exports["uacalc_lib"].add(name)
             continue
     for name in dir(uacalc_lib):
@@ -165,6 +167,7 @@ def extract_names_from_pyi() -> Dict[str, Set[str]]:
     exports: Dict[str, Set[str]] = {"uacalc_lib": set()}
     current_module = None
     top_level_def = re.compile(r"^def (\w+)\(")
+    top_level_class = re.compile(r"^class (\w+)\(")
 
     # Pattern to match module class definitions
     module_pattern = re.compile(r'^class (\w+):')
@@ -174,6 +177,10 @@ def extract_names_from_pyi() -> Dict[str, Set[str]]:
     for line in content.split('\n'):
         match = top_level_def.match(line)
         if match:
+            exports["uacalc_lib"].add(match.group(1))
+            continue
+        match = top_level_class.match(line)
+        if match and current_module is None:
             exports["uacalc_lib"].add(match.group(1))
             continue
         # Check for module class

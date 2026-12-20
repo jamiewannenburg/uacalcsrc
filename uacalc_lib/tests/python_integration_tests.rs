@@ -6,6 +6,12 @@
 use pyo3::prelude::*;
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::types::PyDict;
+use std::ffi::CString;
+
+fn run_py(py: Python<'_>, code: &str) -> PyResult<()> {
+    let code = CString::new(code).expect("test script contains interior NUL");
+    py.run(&code, None, None)
+}
 
 #[test]
 fn test_python_script_execution() {
@@ -16,7 +22,7 @@ print("UACalc imported successfully")
 print("Available modules:", [m for m in dir(uacalc_lib) if not m.startswith('_')])
 "#;
         
-        let result = py.run(code, None, None);
+        let result = run_py(py, code);
         assert!(result.is_ok(), "Python script execution failed");
     });
 }
@@ -33,7 +39,7 @@ except AttributeError:
     print("Exception handled correctly")
 "#;
         
-        let result = py.run(code, None, None);
+        let result = run_py(py, code);
         assert!(result.is_ok(), "Exception handling test failed");
     });
 }
@@ -53,7 +59,7 @@ gc.collect()
 print("Memory cleanup test completed")
 "#;
         
-        let result = py.run(code, None, None);
+        let result = run_py(py, code);
         assert!(result.is_ok(), "Memory cleanup test failed");
     });
 }
@@ -73,7 +79,7 @@ except Exception as e:
     print("Type hints test completed with exception:", str(e))
 "#;
         
-        let result = py.run(code, None, None);
+        let result = run_py(py, code);
         assert!(result.is_ok(), "Type checking test failed");
     });
 }

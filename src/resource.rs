@@ -278,6 +278,16 @@ pub fn memory_limit() -> Option<u64> {
     with_state(|s| s.memory_limit)
 }
 
+/// Element-count budget configured for this thread, if any.
+pub fn element_limit() -> Option<u64> {
+    with_state(|s| s.element_limit)
+}
+
+/// Time budget configured for this thread, if any (seconds).
+pub fn time_limit_secs() -> Option<f64> {
+    with_state(|s| s.time_limit.map(|d| d.as_secs_f64()))
+}
+
 pub fn set_memory_limit(limit: Option<u64>) {
     with_state(|s| s.memory_limit = limit);
     sync_limits_configured();
@@ -650,7 +660,7 @@ where
     }
     let mut table = alloc_i32_table(set_size as usize, arity as u32)?;
     for i in 0..table.len() {
-        checkpoint()?;
+        checkpoint_force()?;
         let args = horner::horner_inv_same_size(i as i32, set_size, arity);
         table[i] = fill(&args).map_err(UaError::from)?;
     }
