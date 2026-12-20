@@ -335,6 +335,8 @@ def _wrap_free_algebra(
     free._limit_timeout = _UNSET
     free._limit_memory_mb = _UNSET
     free._limit_max_size = _UNSET
+    free._con_view = None
+    free._sub_view = None
     return free
 
 

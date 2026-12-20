@@ -110,7 +110,7 @@ class Algebra:
     constructed algebras with the same tables are not ``==``.
     """
 
-    __slots__ = ("_name", "_universe", "_operations", "_raw")
+    __slots__ = ("_name", "_universe", "_operations", "_raw", "_con_view", "_sub_view")
 
     @classmethod
     def _assemble(
@@ -125,6 +125,8 @@ class Algebra:
         alg._universe = universe
         alg._name = name
         alg._operations = op_map
+        alg._con_view = None
+        alg._sub_view = None
         if raw is None:
             BasicAlgebra = _basic_algebra_type()
             lib_ops = [op.to_uacalc_lib() for op in op_map.values()]
@@ -172,6 +174,8 @@ class Algebra:
         self._name = assembled._name
         self._operations = assembled._operations
         self._raw = assembled._raw
+        self._con_view = None
+        self._sub_view = None
 
     @property
     def name(self) -> str | None:
@@ -218,6 +222,28 @@ class Algebra:
     def small_algebra(self) -> Any:
         """Return the underlying :class:`uacalc_lib.alg.BasicAlgebra`."""
         return self._raw
+
+    def con(self) -> Any:
+        """Return the congruence lattice view of this algebra."""
+        if getattr(self, "_con_view", None) is None:
+            from uacalc.lat import ConLattice
+
+            self._con_view = ConLattice(self)
+        return self._con_view
+
+    def sub(self) -> Any:
+        """Return the subalgebra lattice view of this algebra."""
+        if getattr(self, "_sub_view", None) is None:
+            from uacalc.lat import SubLattice
+
+            self._sub_view = SubLattice(self)
+        return self._sub_view
+
+    def lat(self) -> Algebra:
+        """Return this algebra as a lattice with ``join`` and ``meet``."""
+        from uacalc.lat import as_lattice
+
+        return as_lattice(self)
 
     def term_ops(self) -> dict[str, Any]:
         """Symbolic term-operation builders for this algebra's signature."""

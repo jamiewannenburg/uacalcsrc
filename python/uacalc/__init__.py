@@ -25,6 +25,7 @@ from uacalc.errors import (
     TimeLimitError,
     UACalcError,
 )
+from . import lat
 from . import limits
 from uacalc.operation import Operation
 from uacalc.terms import (
@@ -61,6 +62,7 @@ __all__ = [
     "find_equation_of_a_not_b",
     "free_algebra",
     "homomorphic_image",
+    "lat",
     "limits",
     "load",
     "malcev",
