@@ -8,10 +8,6 @@ sys.path.insert(0, str(REPO_ROOT / "tests" / "parity"))
 
 from parity_test_base import TestCaseSpec
 
-_PKG_PRIVATE = (
-    "Wrapper bug: Java method is package-private; Jython scripts cannot call it. "
-    "The CPython port exposes it as a public class method."
-)
 _CONWAY_XFAIL = (
     "Environment: FiniteField.conwayPolynomial loads CPimport-3500.txt from the "
     "classpath; the UACalc jar does not ship that resource, so Java returns null"
@@ -57,16 +53,9 @@ def _alg_info(alg):
     return [str(name), int(alg.cardinality()), nops]
 
 def _card2_pred():
-    if sys.platform.startswith('java'):
-        class P(FilteringAlgebras.AlgebraPredicate):
-            def test(self, alg):
-                return int(alg.cardinality()) == 2
-        return P()
-    class P(object):
+    class P(FilteringAlgebras.AlgebraPredicate):
         def test(self, alg):
             return int(alg.cardinality()) == 2
-        def __call__(self, alg):
-            return self.test(alg)
     return P()
 
 c2 = AlgebraIO.readAlgebraFile('resources/algebras/cyclic2.ua')
@@ -216,10 +205,7 @@ TEST_CASES = [
     _c("filter_card2", "FilteringAlgebras.filter",
        "[int(a.cardinality()) for a in FilteringAlgebras.filter([c2, c3], _card2_pred())]",
        "FilteringAlgebras.filter keeps cardinality-2 algebras",
-       xfail_reason=(
-           "Wrapper bug: Java AlgebraPredicate is a package-private nested interface; "
-           "Jython cannot subclass it from a script. CPython accepts a callable."
-       ), **_SKIP),
+       **_SKIP),
     _c("fp_eq", "FinitelyPresentedAlg.makeOrderRelation",
        "str(FinitelyPresentedAlg.makeOrderRelation(Variable.x, Variable.y, [Variable.x, Variable.y]))",
        "FinitelyPresentedAlg.makeOrderRelation x <= y", **_SKIP),

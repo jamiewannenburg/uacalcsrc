@@ -1384,6 +1384,12 @@ impl PyIntArray {
     fn getArray(&self) -> Vec<i32> {
         self.inner.as_slice().to_vec()
     }
+
+    /// Java `setIntArray(int[])`: replace the backing store; `universeSize` stays put.
+    #[allow(non_snake_case)]
+    fn setIntArray(&mut self, array: Vec<i32>) {
+        self.inner.set_int_array(array);
+    }
     
     /// Convert the array to a string representation.
     /// 

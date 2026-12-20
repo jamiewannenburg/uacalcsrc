@@ -795,35 +795,35 @@ the org shim's `leftSide` / `rightSide` return term objects via
 ### IntArray.getArray live alias
 
 - **Java**: `getArray()` / `toArray()` return the live backing `int[]`; mutating it changes the IntArray.
-- **Python**: `uacalc_lib` IntArray is copy-on-write and returns a copy.
-- **Status**: Strict xfail (roadmap)
+- **Python**: org shim returns a live list view that writes through `set`.
+- **Status**: Matched
 - **Tests**: `ia_getarray_copy`
-- **Owner vs shim**: Owner/library — keep copy-on-write
+- **Owner vs shim**: Shim view over the library store
 
 ### IntArray.setIntArray replace
 
-- **Java**: `setIntArray(int[])` replaces the backing store and can change `universeSize`.
-- **Python**: shim can write same-length values via `set`; length change raises `UnsupportedOperationException`.
-- **Status**: Strict xfail (roadmap)
+- **Java**: `setIntArray(int[])` replaces the backing store; `universeSize` is unchanged.
+- **Python**: library `setIntArray` replaces the store and leaves `universeSize` as Java does.
+- **Status**: Matched
 - **Tests**: `ia_setintarray_replace`
-- **Owner vs shim**: Owner/library — copy-on-write IntArray
+- **Owner vs shim**: Library + shim
 
 ### LongList.stream / parallelStream
 
 - **Java**: default Java 8 `Stream` / parallel stream over `get(k)`.
-- **Python**: not bound.
-- **Status**: Strict xfail
+- **Python**: org shim returns an iterable stream of the same `get(k)` rows.
+- **Status**: Matched on collected rows
 - **Tests**: `ll_stream`, `ll_parallel_stream`
-- **Owner vs shim**: Out of scope (Java 8 Stream)
+- **Owner vs shim**: Shim
 
 ### SimpleList.app / rev
 
 - **Java**: `app` / `rev` are commented out of the live class (scanner still
   sees them in source). Calling them is `AttributeError`.
-- **Python**: aliases of `append` / `reverse`.
-- **Status**: Strict xfail
+- **Python**: not exposed.
+- **Status**: Matched
 - **Tests**: `sl_app_commented`, `sl_rev_commented`
-- **Owner vs shim**: Owner — do not expose commented-out Java
+- **Owner vs shim**: Shim — do not expose commented-out Java
 
 ### Commented-out Java (not wrapped)
 

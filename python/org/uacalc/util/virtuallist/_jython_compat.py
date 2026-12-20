@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, List
 
 from org.uacalc._exceptions import IllegalArgumentException
 
@@ -106,12 +106,33 @@ def _install(g: dict) -> None:
             return Utils.pow2(int(r))
         return 1 << int(r)
 
+    class _LongListStream(object):
+        """Sequential stand-in for Java 8 ``Stream`` over a LongList."""
+
+        def __init__(self, long_list: Any) -> None:
+            self._long_list = long_list
+
+        def _rows(self):
+            n = int(self._long_list.size())
+            getter = self._long_list.get
+            for i in range(n):
+                yield getter(i)
+
+        def __iter__(self):
+            return self._rows()
+
+        def collect(self, _collector: Any = None) -> List[Any]:
+            return list(self._rows())
+
+        def toArray(self) -> List[Any]:
+            return list(self._rows())
+
     class LongList(object):
         def stream(self):
-            raise NotImplementedError("Java 8 Stream is not bound")
+            return _LongListStream(self)
 
         def parallelStream(self):
-            raise NotImplementedError("Java 8 Stream is not bound")
+            return _LongListStream(self)
 
     LongList.intTuples = staticmethod(intTuples)
     LongList.intTuplesWithMin = staticmethod(intTuplesWithMin)
