@@ -20,11 +20,27 @@ from typing import Any
 
 from uacalc._bridge import get_lib, lib_call
 
-_UNSET = object()
+__all__ = [
+    "Limits",
+    "cancel",
+    "checkpoint",
+    "clear_cancel",
+    "limits",
+]
+
+
+class _UnsetType:
+    """Sentinel for omitted ``ua.limits(...)`` parameters."""
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+_UNSET = _UnsetType()
 _BYTES_PER_MIB = 1024 * 1024
 _U64_MAX = (1 << 64) - 1
-# Stay below Rust Duration/Instant overflow (u64 seconds is already unsafe near Instant::now()+d).
-_MAX_TIMEOUT_SECS = float((1 << 63) - 1)
+# Well below Rust Instant/Duration overflow on Linux, macOS, and Windows.
+_MAX_TIMEOUT_SECS = 1e12
 
 
 def _reject_bool(name: str, value: object) -> None:
@@ -38,7 +54,10 @@ def _validate_timeout(value: object) -> float | None:
     _reject_bool("timeout", value)
     if not isinstance(value, numbers.Real):
         raise TypeError("timeout must be a non-negative number of seconds or None")
-    seconds = float(value)
+    try:
+        seconds = float(value)
+    except OverflowError as exc:
+        raise ValueError("timeout is too large") from exc
     if not math.isfinite(seconds) or seconds < 0:
         raise ValueError("timeout must be a finite non-negative number of seconds")
     if seconds > _MAX_TIMEOUT_SECS:
@@ -229,6 +248,7 @@ class _CallableLimitsModule(ModuleType):
         memory_mb: Any = _UNSET,
         max_size: Any = _UNSET,
     ) -> Limits:
+        """Return a context manager that applies cooperative limits on this thread."""
         return limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size)
 
 

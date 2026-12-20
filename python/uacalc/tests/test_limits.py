@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 import os
 import subprocess
 import sys
@@ -86,6 +87,25 @@ class TestPackageSurface:
         assert callable(module.clear_cancel)
         assert callable(module.checkpoint)
 
+    def test_limits_module_all_does_not_leak_helpers(self):
+        exported = set(ua.limits.__all__)
+        assert exported == {"Limits", "cancel", "checkpoint", "clear_cancel", "limits"}
+        namespace: dict = {}
+        exec("from uacalc.limits import *", namespace)
+        leaked = {
+            name
+            for name in namespace
+            if name not in exported and name != "__builtins__"
+        }
+        assert leaked == set()
+        assert "get_lib" not in namespace
+        assert "lib_call" not in namespace
+
+    def test_limits_signature_uses_readable_unset_default(self):
+        signature = str(inspect.signature(ua.limits))
+        assert "UNSET" in signature
+        assert "object object at" not in signature
+
     def test_limit_errors_exported(self):
         assert ua.MemoryLimitError is MemoryLimitError
         assert ua.SizeLimitError is SizeLimitError
@@ -121,6 +141,9 @@ class TestArgumentValidation:
             {"timeout": float("nan")},
             {"timeout": float("inf")},
             {"timeout": 1e20},
+            {"timeout": 2**63},
+            {"timeout": float(2**63)},
+            {"timeout": 10**400},
             {"memory_mb": -1},
             {"memory_mb": (1 << 64)},
             {"max_size": -1},
