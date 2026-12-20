@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from uacalc._bridge import get_lib, lib_call
+from uacalc._bridge import algebra_parts, get_lib, lib_call
 from uacalc._universe import label_index_map, require_in_universe
 from uacalc.terms import Term
 
@@ -72,12 +72,8 @@ def _lib_alg():
 
 
 def _algebra_parts(alg: Any) -> tuple[Any, tuple[Any, ...], dict[Any, int]]:
-    raw_fn = getattr(alg, "small_algebra", None)
-    universe = getattr(alg, "universe", None)
-    if not callable(raw_fn) or universe is None:
-        raise TypeError("expected a uacalc.Algebra")
-    labels = tuple(universe)
-    return raw_fn(), labels, label_index_map(labels)
+    raw, labels = algebra_parts(alg)
+    return raw, labels, label_index_map(labels)
 
 
 def _wrap_term(raw: Any) -> Term | None:
@@ -306,7 +302,11 @@ def day_quadruple(a: Any, b: Any, c: Any, d: Any, alg: Any) -> bool:
 
 
 def find_day_quadruple_in_square(alg: Any) -> tuple[Any, Any, Any, Any] | None:
-    """A Day quadruple of universe labels, or ``None``."""
+    """A Day quadruple ``(x0, x1, y0, y1)`` of universe labels, or ``None``.
+
+    Java ``Malcev.findDayQuadrupleInSquare`` returns those four coordinates as
+    element indices. This wrapper maps each index through ``alg.universe``.
+    """
     raw, universe, _ = _algebra_parts(alg)
     found = lib_call(_lib_alg().find_day_quadruple_in_square, raw)
     if found is None:
@@ -401,7 +401,12 @@ def sd_path(
     g0: Any,
     g2: Any,
 ) -> list[tuple[int, ...]] | None:
-    """Shortest path from ``g0`` to ``g2`` in an SD subalgebra (Java ``sdPath``)."""
+    """Shortest path from ``g0`` to ``g2`` in an SD subalgebra (Java ``sdPath``).
+
+    ``subalg``, ``g0``, and ``g2`` are free-algebra coordinate rows, not
+    universe labels: each row is a sequence of ints or an ``IntArray``, matching
+    Java ``Malcev.sdPath``. The return value is a list of integer tuples.
+    """
     path = lib_call(_lib_alg().sd_path, _int_rows(subalg), _int_row(g0), _int_row(g2))
     if path is None:
         return None

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from uacalc._bridge import get_lib, lib_call
+from uacalc._bridge import algebra_parts, get_lib, lib_call
 from uacalc._universe import label_index_map, require_in_universe
 
 __all__ = [
@@ -38,20 +38,6 @@ def _lib_alg():
 def _is_lib_term(obj: Any) -> bool:
     terms = _lib_terms()
     return isinstance(obj, (terms.VariableImp, terms.NonVariableTerm))
-
-
-def _algebra_raw(alg: Any) -> Any:
-    raw = getattr(alg, "small_algebra", None)
-    if callable(raw):
-        return raw()
-    raise TypeError("expected a uacalc.Algebra")
-
-
-def _algebra_universe(alg: Any) -> tuple[Any, ...]:
-    universe = getattr(alg, "universe", None)
-    if universe is None:
-        raise TypeError("expected a uacalc.Algebra")
-    return tuple(universe)
 
 
 def _as_term(obj: Any, *, ops: Mapping[str, Any] | None = None) -> Term:
@@ -276,7 +262,7 @@ class Term:
             for key, value in assignment.items():
                 env[_var_name(key)] = value
         env.update(kwargs)
-        universe = _algebra_universe(alg)
+        raw, universe = algebra_parts(alg)
         index = label_index_map(universe)
         int_env: dict[str, int] = {}
         for var in self.variables():
@@ -287,7 +273,7 @@ class Term:
             int_env[name] = require_in_universe(
                 env[name], index=index, what=f"assignment for {name!r}"
             )
-        out_index = lib_call(self._raw.eval, _algebra_raw(alg), int_env)
+        out_index = lib_call(self._raw.eval, raw, int_env)
         return universe[_eval_index(out_index, universe)]
 
     def interpret(
@@ -310,13 +296,13 @@ class Term:
         else:
             names = [_var_name(v) for v in variables]
             resolved_use_all = True if use_all is None else use_all
+        raw, universe = algebra_parts(alg)
         lib_op = lib_call(
             self._raw.interpretation,
-            _algebra_raw(alg),
+            raw,
             names,
             resolved_use_all,
         )
-        universe = _algebra_universe(alg)
         index = label_index_map(universe)
         return Operation._from_lib(self.to_string(), universe, index, lib_op)
 
@@ -414,10 +400,10 @@ class Eq:
 
         Returns ``None`` when the equation holds in ``alg``.
         """
-        raw_map = lib_call(self._raw.find_failure_map, _algebra_raw(alg))
+        raw, universe = algebra_parts(alg)
+        raw_map = lib_call(self._raw.find_failure_map, raw)
         if raw_map is None:
             return None
-        universe = _algebra_universe(alg)
         return {name: universe[int(idx)] for name, idx in raw_map.items()}
 
     def holds_in(self, alg: Any) -> bool:

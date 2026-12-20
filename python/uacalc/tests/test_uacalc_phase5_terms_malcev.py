@@ -213,6 +213,66 @@ class TestTermEvaluation:
         assert interpreted.arity == 3
         assert interpreted(1, 2, 2) == 1
 
+    def test_noncommutative_operation(self):
+        A = _load("lyndon.ua")
+        ops = A.term_ops()
+        x, y = ua.vars("x y")
+        t = ops["b"](x, y)
+        saw_noncomm = False
+        for a in A.universe:
+            for b in A.universe:
+                left = t.eval(A, x=a, y=b)
+                right = t.eval(A, x=b, y=a)
+                assert left == A.eval("b", a, b)
+                if left != right:
+                    saw_noncomm = True
+        assert saw_noncomm
+
+    def test_nullary_constant_term(self):
+        A = ua.Algebra([0, 1], {"e": 1, "neg": [1, 0]}, name="with-const")
+        e = A.term_ops()["e"]
+        t = e()
+        assert str(t) == "e()"
+        assert t.eval(A) == 1
+        interpreted = t.interpret(A)
+        assert interpreted.arity == 0
+        assert interpreted() == 1
+
+    def test_interpret_unused_variables(self):
+        A = _load("n5.ua")
+        ops = A.term_ops()
+        x, y, z = ua.vars("x y z")
+        t = ops["join"](y, z)
+        interpreted = t.interpret(A, [x, y, z], use_all=True)
+        assert interpreted.arity == 3
+        for a in A.universe:
+            for b in A.universe:
+                expected = A.eval("join", a, b)
+                for unused in A.universe:
+                    assert interpreted(unused, a, b) == expected
+
+    def test_eval_on_non_default_integer_labels(self):
+        labels = (10, 20, 30)
+
+        def add(p, q):
+            i = labels.index(p)
+            j = labels.index(q)
+            return labels[(i + j) % 3]
+
+        A = ua.Algebra(labels, {"add": add}, name="C3-shifted")
+        x, y = ua.vars("x y")
+        t = A.term_ops()["add"](x, y)
+        assert t.eval(A, x=10, y=20) == 20
+        assert t.eval(A, x=20, y=20) == 30
+        interpreted = t.interpret(A)
+        assert interpreted(30, 20) == 10
+        eq = ua.Eq(t, A.term_ops()["add"](y, x))
+        assert eq.holds_in(A)
+        witness_eq = ua.Eq(A.term_ops()["add"](x, y), x)
+        witness = witness_eq.find_counterexample(A)
+        if witness is not None:
+            assert witness["x"] in labels and witness["y"] in labels
+
 
 class TestEquations:
     def test_parse_and_alias(self):
@@ -325,8 +385,37 @@ class TestMalcevTerms:
         ]
         assert all(isinstance(t, ua.Term) for t in jonsson)
         assert ua.malcev.sd_terms(A) is not None
-        assert ua.malcev.gumm_terms(A) is not None
+        assert _terms_str(ua.malcev.gumm_terms(A)) == [
+            "x",
+            "join(meet(x,y),join(meet(x,z),meet(y,z)))",
+            "z",
+        ]
         assert ua.malcev.sd_meet_terms(A) == ua.malcev.sdmeet_terms(A)
+
+    @pytest.mark.parametrize(
+        "filename,expected",
+        [
+            ("cyclic2.ua", ["x", "+(x,+(y,z))"]),
+            ("cyclic3.ua", ["x", "+(+(x,y),+(y,z))"]),
+            ("lat2.ua", ["x", "join(meet(x,y),join(meet(x,z),meet(y,z)))", "z"]),
+            ("n5.ua", ["x", "join(meet(x,y),join(meet(x,z),meet(y,z)))", "z"]),
+            ("baker2.ua", ["x", "bak(x,y,z)", "bak(x,z,z)", "bak(z,x,y)", "z"]),
+        ],
+    )
+    def test_gumm_terms_match_java(self, filename, expected):
+        A = _load(filename)
+        assert _terms_str(ua.malcev.gumm_terms(A)) == expected
+
+    def test_gumm_terms_on_labeled_c3(self):
+        labels = ("a", "b", "c")
+
+        def add(p, q):
+            i = labels.index(p)
+            j = labels.index(q)
+            return labels[(i + j) % 3]
+
+        A = ua.Algebra(labels, {"add": add}, name="C3abc")
+        assert _terms_str(ua.malcev.gumm_terms(A)) == ["x", "add(add(x,y),add(y,z))"]
 
     def test_nu_and_wnu(self):
         n5 = _load("n5.ua")
@@ -445,6 +534,7 @@ from org.uacalc.io import AlgebraIO
 from org.uacalc.alg import Malcev
 from org.uacalc.terms import Terms
 from org.uacalc.eq import Equation
+from org.uacalc.ui.tm import ProgressReport
 
 def ts(t):
     if t is None:
@@ -484,6 +574,11 @@ out = {
     "minority_c2": ts(Malcev.minorityTerm(c2)),
     "pixley_c2": ts(Malcev.pixleyTerm(c2)),
     "jonsson_lat2": tslist(Malcev.jonssonTerms(lat2)),
+    "gumm_c2": tslist(Malcev.gummTerms(c2, ProgressReport())),
+    "gumm_c3": tslist(Malcev.gummTerms(c3, ProgressReport())),
+    "gumm_lat2": tslist(Malcev.gummTerms(lat2, ProgressReport())),
+    "gumm_n5": tslist(Malcev.gummTerms(n5, ProgressReport())),
+    "gumm_baker2": tslist(Malcev.gummTerms(baker2, ProgressReport())),
     "sd_lat2": tslist(Malcev.sdTerms(lat2, None)),
     "sdmeet_lat2": tslist(Malcev.sdmeetTerms(lat2)),
     "hm_c3": tslist(Malcev.hagemannMitschkeTerms(c3)),
@@ -522,6 +617,11 @@ print("JSON:" + __import__("json").dumps(out))
         assert _term_str(ua.malcev.minority_term(c2)) == payload["minority_c2"]
         assert _term_str(ua.malcev.pixley_term(c2)) == payload["pixley_c2"]
         assert _terms_str(ua.malcev.jonsson_terms(lat2)) == payload["jonsson_lat2"]
+        assert _terms_str(ua.malcev.gumm_terms(c2)) == payload["gumm_c2"]
+        assert _terms_str(ua.malcev.gumm_terms(c3)) == payload["gumm_c3"]
+        assert _terms_str(ua.malcev.gumm_terms(lat2)) == payload["gumm_lat2"]
+        assert _terms_str(ua.malcev.gumm_terms(n5)) == payload["gumm_n5"]
+        assert _terms_str(ua.malcev.gumm_terms(baker2)) == payload["gumm_baker2"]
         assert _terms_str(ua.malcev.sd_terms(lat2)) == payload["sd_lat2"]
         assert _terms_str(ua.malcev.sd_meet_terms(lat2)) == payload["sdmeet_lat2"]
         assert _terms_str(ua.malcev.hagemann_mitschke_terms(c3)) == payload["hm_c3"]
