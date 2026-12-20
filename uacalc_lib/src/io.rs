@@ -4,8 +4,30 @@ use pyo3::exceptions::PyValueError;
 use std::fs::File;
 use std::path::Path;
 use std::cell::RefCell;
+use uacalc::alg::Algebra;
 use uacalc::alg::SmallAlgebra;
+use uacalc::alg::small_algebra::BasicAlgebra;
 use crate::alg::PyBasicAlgebra;
+
+/// Materialize a Python ``BasicAlgebra`` from any small algebra, preserving metadata.
+fn small_algebra_to_py_basic(algebra: &dyn SmallAlgebra<UniverseItem = i32>) -> PyBasicAlgebra {
+    let name = algebra.name().to_string();
+    let cardinality = algebra.cardinality();
+    let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra
+        .get_operations_ref()
+        .iter()
+        .map(|op| op.clone_box())
+        .collect();
+    let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
+    let mut basic_alg = BasicAlgebra::new(name, universe, operations);
+    if let Some(desc) = algebra.description() {
+        let desc = desc.trim();
+        if !desc.is_empty() {
+            basic_alg.set_description(Some(desc.to_string()));
+        }
+    }
+    PyBasicAlgebra::from_inner(basic_alg)
+}
 use crate::alg::free_algebra::PyFreeAlgebra;
 use crate::alg::power_algebra::PyPowerAlgebra;
 use crate::alg::product_algebra::PyProductAlgebra;
@@ -45,18 +67,7 @@ impl PyMace4AlgebraIterator {
         // Parse the next algebra
         if let Some(ref mut reader) = *reader_opt {
             match reader.parse_algebra() {
-                Ok(Some(algebra)) => {
-                    let name = algebra.name().to_string();
-                    let cardinality = algebra.cardinality();
-                    let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                        .iter()
-                        .map(|op| op.clone_box())
-                        .collect();
-                    
-                    let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-                    let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-                    Ok(Some(PyBasicAlgebra::from_inner(basic_alg)))
-                }
+                Ok(Some(algebra)) => Ok(Some(small_algebra_to_py_basic(algebra.as_ref()))),
                 Ok(None) => Ok(None),
                 Err(e) => Err(PyValueError::new_err(e.message().to_string())),
             }
@@ -107,18 +118,7 @@ impl PyMace4Reader {
         match uacalc::io::Mace4Reader::new_safe(Box::new(file)) {
             Ok(mut reader) => {
                 match reader.parse_algebra() {
-                    Ok(Some(algebra)) => {
-                        let name = algebra.name().to_string();
-                        let cardinality = algebra.cardinality();
-                        let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                            .iter()
-                            .map(|op| op.clone_box())
-                            .collect();
-                        
-                        let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-                        let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-                        Ok(Some(PyBasicAlgebra::from_inner(basic_alg)))
-                    }
+                    Ok(Some(algebra)) => Ok(Some(small_algebra_to_py_basic(algebra.as_ref()))),
                     Ok(None) => Ok(None),
                     Err(e) => Err(PyValueError::new_err(e.message().to_string())),
                 }
@@ -133,18 +133,7 @@ impl PyMace4Reader {
         match uacalc::io::Mace4Reader::new_safe(Box::new(cursor)) {
             Ok(mut reader) => {
                 match reader.parse_algebra() {
-                    Ok(Some(algebra)) => {
-                        let name = algebra.name().to_string();
-                        let cardinality = algebra.cardinality();
-                        let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                            .iter()
-                            .map(|op| op.clone_box())
-                            .collect();
-                        
-                        let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-                        let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-                        Ok(Some(PyBasicAlgebra::from_inner(basic_alg)))
-                    }
+                    Ok(Some(algebra)) => Ok(Some(small_algebra_to_py_basic(algebra.as_ref()))),
                     Ok(None) => Ok(None),
                     Err(e) => Err(PyValueError::new_err(e.message().to_string())),
                 }
@@ -170,16 +159,7 @@ impl PyMace4Reader {
                     Ok(algebras) => {
                         let mut result = Vec::new();
                         for algebra in algebras {
-                            let name = algebra.name().to_string();
-                            let cardinality = algebra.cardinality();
-                            let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                            .iter()
-                            .map(|op| op.clone_box())
-                            .collect();
-                            
-                            let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-                            let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-                            result.push(PyBasicAlgebra::from_inner(basic_alg));
+                            result.push(small_algebra_to_py_basic(algebra.as_ref()));
                         }
                         Ok(result)
                     }
@@ -634,19 +614,7 @@ fn parse_line(line: String) -> PyResult<i32> {
 fn read_algebra_file(path: String) -> PyResult<PyBasicAlgebra> {
     let file_path = Path::new(&path);
     match uacalc::io::algebra_io::read_algebra_file(file_path) {
-        Ok(algebra) => {
-            let name = algebra.name().to_string();
-            let cardinality = algebra.cardinality();
-            // Use get_operations_ref() and clone to avoid infinite recursion limitation
-            let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                .iter()
-                .map(|op| op.clone_box())
-                .collect();
-            
-            let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-            let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-            Ok(PyBasicAlgebra::from_inner(basic_alg))
-        }
+        Ok(algebra) => Ok(small_algebra_to_py_basic(algebra.as_ref())),
         Err(e) => Err(PyValueError::new_err(e.message().to_string())),
     }
 }
@@ -656,18 +624,7 @@ fn read_algebra_file(path: String) -> PyResult<PyBasicAlgebra> {
 fn read_algebra_from_stream(data: Vec<u8>) -> PyResult<PyBasicAlgebra> {
     let cursor = std::io::Cursor::new(data);
     match uacalc::io::algebra_io::read_algebra_from_stream(Box::new(cursor)) {
-        Ok(algebra) => {
-            let name = algebra.name().to_string();
-            let cardinality = algebra.cardinality();
-            let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                .iter()
-                .map(|op| op.clone_box())
-                .collect();
-            
-            let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-            let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-            Ok(PyBasicAlgebra::from_inner(basic_alg))
-        }
+        Ok(algebra) => Ok(small_algebra_to_py_basic(algebra.as_ref())),
         Err(e) => Err(PyValueError::new_err(e.message().to_string())),
     }
 }
@@ -680,16 +637,7 @@ fn read_algebra_list_file(path: String) -> PyResult<Vec<PyBasicAlgebra>> {
         Ok(algebras) => {
             let mut result = Vec::new();
             for algebra in algebras {
-                let name = algebra.name().to_string();
-                let cardinality = algebra.cardinality();
-                let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                .iter()
-                .map(|op| op.clone_box())
-                .collect();
-                
-                let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-                let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-                result.push(PyBasicAlgebra::from_inner(basic_alg));
+                result.push(small_algebra_to_py_basic(algebra.as_ref()));
             }
             Ok(result)
         }
@@ -702,18 +650,7 @@ fn read_algebra_list_file(path: String) -> PyResult<Vec<PyBasicAlgebra>> {
 fn read_algebra_list_from_stream(data: Vec<u8>) -> PyResult<PyBasicAlgebra> {
     let cursor = std::io::Cursor::new(data);
     match uacalc::io::algebra_io::read_algebra_list_from_stream(Box::new(cursor)) {
-        Ok(algebra) => {
-            let name = algebra.name().to_string();
-            let cardinality = algebra.cardinality();
-            let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                .iter()
-                .map(|op| op.clone_box())
-                .collect();
-            
-            let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-            let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-            Ok(PyBasicAlgebra::from_inner(basic_alg))
-        }
+        Ok(algebra) => Ok(small_algebra_to_py_basic(algebra.as_ref())),
         Err(e) => Err(PyValueError::new_err(e.message().to_string())),
     }
 }
@@ -759,18 +696,7 @@ fn write_algebra_file_with_style(algebra: &PyBasicAlgebra, path: String, old_sty
 fn read_projective_plane(path: String) -> PyResult<PyBasicAlgebra> {
     let file_path = Path::new(&path);
     match uacalc::io::algebra_io::read_projective_plane(file_path) {
-        Ok(algebra) => {
-            let name = algebra.name().to_string();
-            let cardinality = algebra.cardinality();
-            let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                .iter()
-                .map(|op| op.clone_box())
-                .collect();
-            
-            let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-            let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-            Ok(PyBasicAlgebra::from_inner(basic_alg))
-        }
+        Ok(algebra) => Ok(small_algebra_to_py_basic(algebra.as_ref())),
         Err(e) => Err(PyValueError::new_err(e.message().to_string())),
     }
 }
@@ -780,18 +706,7 @@ fn read_projective_plane(path: String) -> PyResult<PyBasicAlgebra> {
 fn read_projective_plane_from_stream(data: Vec<u8>) -> PyResult<PyBasicAlgebra> {
     let cursor = std::io::Cursor::new(data);
     match uacalc::io::algebra_io::read_projective_plane_from_stream(Box::new(cursor)) {
-        Ok(algebra) => {
-            let name = algebra.name().to_string();
-            let cardinality = algebra.cardinality();
-            let operations: Vec<Box<dyn uacalc::alg::op::Operation>> = algebra.get_operations_ref()
-                .iter()
-                .map(|op| op.clone_box())
-                .collect();
-            
-            let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
-            let basic_alg = uacalc::alg::small_algebra::BasicAlgebra::new(name, universe, operations);
-            Ok(PyBasicAlgebra::from_inner(basic_alg))
-        }
+        Ok(algebra) => Ok(small_algebra_to_py_basic(algebra.as_ref())),
         Err(e) => Err(PyValueError::new_err(e.message().to_string())),
     }
 }
