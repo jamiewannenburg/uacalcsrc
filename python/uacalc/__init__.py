@@ -15,6 +15,7 @@ from uacalc.errors import (
     TimeLimitError,
     UACalcError,
 )
+from . import limits
 from uacalc.operation import Operation
 
 __version__ = "0.1.1"
@@ -30,6 +31,7 @@ __all__ = [
     "TimeLimitError",
     "UACalcError",
     "__version__",
+    "limits",
     "load",
     "save",
 ]
