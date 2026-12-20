@@ -1,9 +1,14 @@
 """
 UACalc — Pythonic universal algebra on top of the Rust core.
 
-Import :mod:`uacalc_lib` directly when you need the low-level binding surface
-(for example :mod:`org.uacalc` shims). The public :mod:`uacalc` package grows
-phase by phase; see ``docs/uacalc_guide.md`` and ``docs/python_api_design.md``.
+Use :mod:`uacalc` for finite algebras, terms, Mal'cev finders, lattices, and
+resource limits. Import :mod:`uacalc_lib` for the raw PyO3 surface; use
+:mod:`org.uacalc` when porting Jython scripts.
+
+See ``docs/uacalc_guide.md`` for examples and
+``docs/python_api_design.md`` for the API contract.
+
+This package ships ``py.typed`` (PEP 561).
 """
 
 from uacalc.algebra import Algebra
