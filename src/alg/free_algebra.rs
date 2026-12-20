@@ -258,8 +258,6 @@ impl FreeAlgebra
         let line = format!("Constructing free algebra on {} generators over {}", number_of_gens, alg.name());
         if let Some(ref report) = report {
             report.add_start_line(&line);
-        } else {
-            println!("{}", line);
         }
 
         // Setup generators and product algebra. Keep a clone of the base algebra
@@ -290,18 +288,6 @@ impl FreeAlgebra
                     gens[0].universe_size(),
                     thinned_gens[0].universe_size()
                 ));
-            } else {
-                println!("thin size = {}", thinned_gens.len());
-                println!(
-                    "thin = [{}]",
-                    thinned_gens
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-                println!("thin coord length = {}", thinned_gens[0].universe_size());
-                println!("gens coord length = {}", gens[0].universe_size());
             }
             gens = thinned_gens;
             let thinned_power = gens
@@ -344,8 +330,6 @@ impl FreeAlgebra
 
         if let Some(ref report) = report {
             report.add_end_line(&line);
-        } else {
-            println!("{}", line);
         }
 
         Ok(FreeAlgebra { inner: sub_prod })
@@ -457,7 +441,6 @@ impl FreeAlgebra
                     sb
                 ));
             }
-            println!("projs size = {}", projs.len());
             Ok((product_algebra, gens))
         } else {
             // Standard construction
@@ -858,10 +841,9 @@ impl FreeAlgebra
                                 Ok(result_index) => {
                                     arr[i as usize] = result_index;
                                 }
-                                Err(e) => {
+                                Err(_) => {
                                     // If evaluation fails, fall back to identity
                                     // This can happen if the term structure doesn't support evaluation
-                                    eprintln!("WARNING: Could not evaluate term for element {}: {}", i, e);
                                     arr[i as usize] = i;
                                 }
                             }
@@ -947,7 +929,6 @@ impl FreeAlgebra
         if f.inner.gens.is_empty() {
             return Err("free algebra has no generators".to_string());
         }
-        println!("gens v length = {}", f.inner.gens[0].universe_size());
         if let Some(ref report) = report {
             report.add_line(&format!("gens v length = {}", f.inner.gens[0].universe_size()));
         }

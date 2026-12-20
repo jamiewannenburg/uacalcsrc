@@ -79,9 +79,7 @@ pub fn main() {
     }
     
     let order = DivOrder;
-    let maxs = maximals(&lst, &order);
-    
-    println!("max's are {:?}", maxs);
+    let _maxs = maximals(&lst, &order);
 }
 
 #[cfg(test)]

@@ -1260,14 +1260,20 @@ where
     /// # Returns
     /// `true` if the subalgebra is join irreducible
     pub fn join_irreducible(&mut self, subalg: &BasicSet) -> bool {
-        // Make sure join irreducibles have been computed
-        self.join_irreducibles_mut();
-        
-        if let Some(ref jis) = self.jis_hash {
-            jis.contains(subalg)
-        } else {
-            false
-        }
+        self.join_irreducible_checked(subalg)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn join_irreducible_checked(
+        &mut self,
+        subalg: &BasicSet,
+    ) -> Result<bool, crate::resource::UaError> {
+        self.join_irreducibles_checked()?;
+        Ok(self
+            .jis_hash
+            .as_ref()
+            .map(|jis| jis.contains(subalg))
+            .unwrap_or(false))
     }
     
     /// Compute join irreducible elements.
@@ -1357,6 +1363,17 @@ where
         }
         self.meet_irreducibles.as_ref().unwrap()
     }
+
+    pub fn meet_irreducibles_checked(
+        &mut self,
+    ) -> Result<&Vec<BasicSet>, crate::resource::UaError> {
+        if self.meet_irreducibles.is_none() {
+            self.make_meet_irreducibles();
+        }
+        self.meet_irreducibles
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("meet irreducibles not available"))
+    }
     
     /// Compute meet irreducible elements.
     fn make_meet_irreducibles(&mut self) {
@@ -1370,7 +1387,10 @@ where
     /// # Returns
     /// An OrderedSet containing the join irreducible elements with their order relations
     pub fn join_irreducibles_po(&mut self) -> Result<crate::lat::ordered_set::OrderedSet<BasicSet>, String> {
-        let jis = self.join_irreducibles_mut().clone();
+        let jis = self
+            .join_irreducibles_checked()
+            .map_err(|e| e.to_string())?
+            .clone();
         self.make_ordered_set_from_subset(&jis, "JoinIrreducibles".to_string())
     }
     
@@ -1379,7 +1399,10 @@ where
     /// # Returns
     /// An OrderedSet containing the meet irreducible elements with their order relations
     pub fn meet_irreducibles_po(&mut self) -> Result<crate::lat::ordered_set::OrderedSet<BasicSet>, String> {
-        let mis = self.meet_irreducibles_mut().clone();
+        let mis = self
+            .meet_irreducibles_checked()
+            .map_err(|e| e.to_string())?
+            .clone();
         self.make_ordered_set_from_subset(&mis, "MeetIrreducibles".to_string())
     }
     
@@ -1644,19 +1667,26 @@ where
     /// # Returns
     /// A minimal generating set
     pub fn find_minimal_sized_generating_set(&mut self) -> BasicSet {
+        self.find_minimal_sized_generating_set_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_minimal_sized_generating_set_checked(
+        &mut self,
+    ) -> Result<BasicSet, crate::resource::UaError> {
         if self.alg_size == 1 {
-            return BasicSet::new(vec![]).unwrap();
+            return BasicSet::new(vec![]).map_err(crate::resource::UaError::message);
         }
-        
-        let _ = self.one_generated_subalgebras();
-        
+
+        let _ = self.one_generated_subalgebras_checked()?;
+
         // Check if there's a single generator
         if let Some(ref gen_map) = self.one_generated_subalg_generator {
             if let Some(&g) = gen_map.get(self.one()) {
-                return BasicSet::new(vec![g]).unwrap();
+                return BasicSet::new(vec![g]).map_err(crate::resource::UaError::message);
             }
         }
-        
+
         // Try generating sets of increasing size
         for i in 2..=self.alg_size as usize {
             let mut arr = (0..i as i32).collect::<Vec<_>>();
@@ -1664,14 +1694,15 @@ where
                 &mut arr,
                 self.alg_size - 1
             );
-            
+
             loop {
+                crate::resource::checkpoint()?;
                 // Use get_current() to check condition without borrowing issues
                 {
                     let arr_copy = inc.get_current();
-                    let sub = self.sg(&arr_copy);
+                    let sub = self.sg_checked(&arr_copy)?;
                     if sub.universe_size() == self.alg_size as usize {
-                        return BasicSet::new(arr_copy).unwrap();
+                        return BasicSet::new(arr_copy).map_err(crate::resource::UaError::message);
                     }
                 }
                 if !inc.increment() {
@@ -1679,9 +1710,9 @@ where
                 }
             }
         }
-        
+
         // Should not reach here
-        self.one().clone()
+        Ok(self.one().clone())
     }
     
     /// Try to extend a map to a homomorphism between two algebras.
@@ -1919,7 +1950,8 @@ where
     }
     
     fn join(&self, a: &BasicSet, b: &BasicSet) -> BasicSet {
-        self.join_sets(a, b)
+        self.join_sets_checked(a, b)
+            .unwrap_or_else(|e| panic!("{}", e))
     }
     
     fn join_list(&self, args: &[BasicSet]) -> BasicSet {
@@ -1929,7 +1961,9 @@ where
         
         let mut result = args[0].clone();
         for i in 1..args.len() {
-            result = self.join_sets(&result, &args[i]);
+            result = self
+                .join_sets_checked(&result, &args[i])
+                .unwrap_or_else(|e| panic!("{}", e));
         }
         result
     }

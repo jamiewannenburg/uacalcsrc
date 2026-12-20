@@ -1042,7 +1042,6 @@ impl Taylor {
         use crate::util::sequence_generator::SequenceGenerator;
         use crate::util::array_incrementor::ArrayIncrementor;
         
-        let mut c: i64 = 0;
         loop {
             // Create incrementor, increment, then drop it so we can read seq
             let has_next = {
@@ -1053,11 +1052,6 @@ impl Taylor {
             if !has_next {
                 break;
             }
-            
-            if c % 1000000 == 0 {
-                println!("c = {}", c);
-            }
-            c += 1;
             
             let mut ok = true;
             for eq in inteqs {
@@ -1082,8 +1076,6 @@ impl Taylor {
             }
             
             if ok {
-                use crate::util::array_string::to_string;
-                println!("this works: {}", to_string(&seq));
                 // Construct and return the interpreting term corresponding to this sequence.
                 // We can use the first equation's left-hand side with the found sequence,
                 // since all sides canonicalize to the same term when ok == true.
