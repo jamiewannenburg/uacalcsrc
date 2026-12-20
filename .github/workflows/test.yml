@@ -183,6 +183,7 @@ jobs:
           python -m pytest tests/parity python/uacalc/tests/test_jython_examples_parity.py \
             python/uacalc/tests/test_java_surface.py python/uacalc/tests/test_type_stubs.py \
             python/uacalc/tests/test_uacalc_java_parity.py \
+            python/uacalc/tests/test_uacalc_phase12_java_parity.py \
             -v --tb=short -rs | tee pytest-parity.log
           if grep -E 'missing .*/uacalc\.jar|jython or uacalc\.jar not available' pytest-parity.log; then
             echo "::error::uacalc.jar-dependent tests still skipped"

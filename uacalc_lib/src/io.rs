@@ -8,6 +8,12 @@ use uacalc::alg::Algebra;
 use uacalc::alg::SmallAlgebra;
 use uacalc::alg::small_algebra::BasicAlgebra;
 use crate::alg::PyBasicAlgebra;
+use crate::alg::free_algebra::PyFreeAlgebra;
+use crate::alg::power_algebra::PyPowerAlgebra;
+use crate::alg::product_algebra::PyProductAlgebra;
+use crate::alg::quotient_algebra::PyQuotientAlgebra;
+use crate::alg::sub_product_algebra::PySubProductAlgebra;
+use crate::alg::subalgebra::PySubalgebra;
 
 /// Materialize a Python ``BasicAlgebra`` from any small algebra, preserving metadata.
 fn small_algebra_to_py_basic(algebra: &dyn SmallAlgebra<UniverseItem = i32>) -> PyBasicAlgebra {
@@ -21,19 +27,10 @@ fn small_algebra_to_py_basic(algebra: &dyn SmallAlgebra<UniverseItem = i32>) -> 
     let universe: std::collections::HashSet<i32> = (0..cardinality).collect();
     let mut basic_alg = BasicAlgebra::new(name, universe, operations);
     if let Some(desc) = algebra.description() {
-        let desc = desc.trim();
-        if !desc.is_empty() {
-            basic_alg.set_description(Some(desc.to_string()));
-        }
+        basic_alg.set_description(Some(desc.to_string()));
     }
     PyBasicAlgebra::from_inner(basic_alg)
 }
-use crate::alg::free_algebra::PyFreeAlgebra;
-use crate::alg::power_algebra::PyPowerAlgebra;
-use crate::alg::product_algebra::PyProductAlgebra;
-use crate::alg::quotient_algebra::PyQuotientAlgebra;
-use crate::alg::sub_product_algebra::PySubProductAlgebra;
-use crate::alg::subalgebra::PySubalgebra;
 
 /// Python iterator for parsing algebras from a Mace4 file lazily
 #[pyclass(unsendable)]

@@ -1,8 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use crate::alg::op::{Operation, OperationSymbol, IntOperation, SimilarityType};
+use crate::util::array_incrementor::ArrayIncrementor as PermArrayIncrementor;
+use crate::util::sequence_generator::ArrayIncrementor;
 use crate::util::horner;
 use crate::util::array_string as ArrayString;
+use crate::util::permutation_generator::PermutationGenerator;
+use crate::util::sequence_generator::SequenceGenerator;
 
 /// Operations is a factory module with static methods to make and test Operations.
 /// 
@@ -111,7 +115,50 @@ pub fn is_commutative(op: &dyn Operation) -> Result<bool, String> {
 
 /// Test if an operation is totally symmetric (invariant under all permutations of variables).
 pub fn is_totally_symmetric(op: &dyn Operation) -> Result<bool, String> {
-    op.is_totally_symmetric()
+    is_totally_symmetric_impl(op)
+}
+
+/// Java ``Operations.isTotallySymmetric`` semantics (nondecreasing argument tuples,
+/// all value permutations must agree).
+pub fn is_totally_symmetric_impl(op: &dyn Operation) -> Result<bool, String> {
+    let arity = op.arity() as usize;
+    let size = op.get_set_size();
+    if arity == 0 {
+        let _ = op.int_value_at(&[])?;
+        return Ok(true);
+    }
+    let mut arg = vec![0i32; arity];
+    let mut tuples = Vec::new();
+    let mut inc = SequenceGenerator::nondecreasing_sequence_incrementor(&mut arg, size - 1);
+    while inc.increment() {
+        tuples.push(inc.get_current());
+    }
+    for tuple in tuples {
+        if !tuple_invariant_under_value_permutations(op, &tuple)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn tuple_invariant_under_value_permutations(
+    op: &dyn Operation,
+    arg: &[i32],
+) -> Result<bool, String> {
+    let value = op.int_value_at(arg)?;
+    let mut argx = arg.to_vec();
+    let mut incx = PermutationGenerator::list_incrementor(&mut argx);
+    while PermArrayIncrementor::increment(&mut incx) {
+        if op.int_value_at(&incx.current())? != value {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Delegate totally-symmetric check for any operation reference (including unsized trait objects).
+pub fn is_totally_symmetric_for<O: Operation>(op: &O) -> Result<bool, String> {
+    is_totally_symmetric_impl(op)
 }
 
 /// Test if an operation is binary and associative.
@@ -985,6 +1032,33 @@ mod tests {
         // Create an XOR operation (commutative)
         let op = IntOperation::binary_xor("xor").unwrap();
         assert!(is_commutative(&op).unwrap());
+    }
+
+    #[test]
+    fn test_is_totally_symmetric_ternary_and_not_symmetric() {
+        // f(x,y,z) = x ∧ y on {0,1}; invariant under (x,y) swap only, not all perms.
+        let sym = OperationSymbol::new("and3", 3, false);
+        let table = vec![0, 0, 0, 0, 0, 0, 1, 1];
+        let op = IntOperation::new(sym, 2, table).unwrap();
+        assert!(!is_totally_symmetric_impl(&op).unwrap());
+    }
+
+    #[test]
+    fn test_is_totally_symmetric_ternary_xor() {
+        // f(x,y,z) = x ⊕ y ⊕ z on {0,1}
+        let sym = OperationSymbol::new("xor3", 3, false);
+        let table = vec![0, 1, 1, 0, 1, 0, 0, 1];
+        let op = IntOperation::new(sym, 2, table).unwrap();
+        assert!(is_totally_symmetric_impl(&op).unwrap());
+    }
+
+    #[test]
+    fn test_is_totally_symmetric_unary_and_nullary() {
+        let null = make_constant_int_operation(3, 1).unwrap();
+        assert!(is_totally_symmetric_impl(null.as_ref()).unwrap());
+        let sym = OperationSymbol::new("neg", 1, false);
+        let unary = IntOperation::new(sym, 2, vec![1, 0]).unwrap();
+        assert!(is_totally_symmetric_impl(&unary).unwrap());
     }
 
     #[test]

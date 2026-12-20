@@ -37,8 +37,26 @@ OPERATION_PROPERTY_CHECKS = (
     "is_totally_symmetric",
 )
 
-# Java ``Operations.isTotallySymmetric`` is only defined for arity >= 2.
-_SYMMETRIC_MIN_ARITY = 2
+_JAVA_ALG_TABLES_SNIPPET = r"""
+def tables(alg):
+    out = []
+    for op in list(alg.operations()):
+        arity = op.arity()
+        size = alg.cardinality()
+        vals = []
+        if arity == 0:
+            vals.append(int(op.intValueAt([])))
+        else:
+            def rec(prefix):
+                if len(prefix) == arity:
+                    vals.append(int(op.intValueAt(prefix)))
+                    return
+                for i in range(size):
+                    rec(prefix + [i])
+            rec([])
+        out.append({"name": op.symbol().name(), "arity": arity, "table": vals})
+    return out
+"""
 
 PARITY_FIXTURE_FILES = (
     "cyclic2.ua",
@@ -98,16 +116,20 @@ def _load(name: str) -> ua.Algebra:
     return ua.load(path)
 
 
-def _op_property_record(op: ua.Operation) -> dict[str, bool | None]:
+def _op_property_record(op: ua.Operation) -> dict[str, bool]:
     lib = op.to_uacalc_lib()
-    out: dict[str, bool | None] = {}
-    for name in OPERATION_PROPERTY_CHECKS:
-        if name == "is_totally_symmetric" and op.arity < _SYMMETRIC_MIN_ARITY:
-            out[name] = None
-            continue
-        fn = getattr(Operations, name)
-        out[name] = bool(fn(lib))
-    return out
+    return {
+        name: bool(getattr(Operations, name)(lib)) for name in OPERATION_PROPERTY_CHECKS
+    }
+
+
+def _desc_from_java(payload: dict[str, Any]) -> str | None:
+    if "desc" not in payload:
+        return None
+    desc = payload["desc"]
+    if desc is None:
+        return None
+    return str(desc)
 
 
 def _algebra_tables(alg: ua.Algebra) -> list[dict[str, Any]]:
@@ -161,23 +183,23 @@ out = {
     "is_idempotent": bool(alg.isIdempotent()),
     "ops": [],
 }
+def _java_is_totally_symmetric(op):
+    # Java Operations.isTotallySymmetric throws on arity 0 (empty arg incrementor).
+    if op.arity() == 0:
+        op.intValueAt([])
+        return True
+    return bool(Operations.isTotallySymmetric(op))
+
 for op in list(alg.operations()):
-    arity = op.arity()
-    sym = None
-    if arity >= 2:
-        try:
-            sym = bool(Operations.isTotallySymmetric(op))
-        except Exception:
-            sym = None
     rec = {
         "name": op.symbol().name(),
-        "arity": arity,
+        "arity": op.arity(),
         "is_idempotent": bool(Operations.isIdempotent(op)),
         "is_commutative": bool(Operations.isCommutative(op)),
         "is_associative": bool(Operations.isAssociative(op)),
         "is_total": bool(Operations.isTotal(op)),
         "is_maltsev": bool(Operations.isMaltsev(op)),
-        "is_totally_symmetric": sym,
+        "is_totally_symmetric": _java_is_totally_symmetric(op),
     }
     out["ops"].append(rec)
 print("JSON:" + json.dumps(out))
@@ -195,47 +217,31 @@ class TestOperationPropertiesJavaParity:
         )
         A = _load(filename)
         assert bool(A.small_algebra().is_idempotent()) == expected["is_idempotent"]
+        assert len(A.operations) == len(expected["ops"])
         py_by_name = {
             name: _op_property_record(op) for name, op in A.operations.items()
         }
         for rec in expected["ops"]:
             name = rec["name"]
             assert name in py_by_name, (filename, name, py_by_name)
+            assert A.op(name).arity == rec["arity"], (filename, name)
             got = py_by_name[name]
             for key in OPERATION_PROPERTY_CHECKS:
-                if got[key] is None and rec[key] is None:
-                    continue
                 assert got[key] == rec[key], (filename, name, key, got[key], rec[key])
 
 
 class TestUaXmlInteropJavaParity:
-    _JAVA_READ_UA = r"""
+    _JAVA_READ_UA = (
+        r"""
 from org.uacalc.io import AlgebraIO
 import json
 import os
 
 path = os.environ["UACALC_UA_PATH"]
 alg = AlgebraIO.readAlgebraFile(path)
-
-def tables(alg):
-    out = []
-    for op in list(alg.operations()):
-        arity = op.arity()
-        size = alg.cardinality()
-        vals = []
-        if arity == 0:
-            vals.append(int(op.intValueAt([])))
-        else:
-            def rec(prefix):
-                if len(prefix) == arity:
-                    vals.append(int(op.intValueAt(prefix)))
-                    return
-                for i in range(size):
-                    rec(prefix + [i])
-            rec([])
-        out.append({"name": op.symbol().name(), "arity": arity, "table": vals})
-    return out
-
+"""
+        + _JAVA_ALG_TABLES_SNIPPET
+        + r"""
 print("JSON:" + json.dumps({
     "name": alg.name,
     "desc": alg.description,
@@ -243,6 +249,7 @@ print("JSON:" + json.dumps({
     "ops": tables(alg),
 }))
 """
+    )
 
     _JAVA_WRITE_UA = r"""
 from org.uacalc.io import AlgebraIO
@@ -258,24 +265,36 @@ print("JSON:" + json.dumps({"written": out_path}))
 
     @pytest.mark.parametrize("filename", PARITY_FIXTURE_FILES)
     def test_python_save_loads_in_java(self, filename: str, tmp_path: Path):
+        fixture_rel = os.path.relpath(ALGEBRAS / filename, REPO_ROOT)
+        fixture_java = json.loads(
+            _run_jython(
+                self._JAVA_READ_UA,
+                extra_env={"UACALC_UA_PATH": fixture_rel},
+            )
+        )
         A = _load(filename)
         out = tmp_path / filename
         ua.save(A, out)
         rel = os.path.relpath(out, REPO_ROOT)
-        expected = json.loads(
+        java_saved = json.loads(
             _run_jython(
                 self._JAVA_READ_UA,
                 extra_env={"UACALC_UA_PATH": rel},
             )
         )
         got = _algebra_summary(ua.load(out))
-        assert got["card"] == expected["card"]
-        assert got["name"] == expected["name"]
-        assert _sorted_ops(got["ops"]) == _sorted_ops(expected["ops"])
-        if expected["desc"]:
-            assert got["description"] == expected["desc"]
+        fixture_desc = _desc_from_java(fixture_java)
+        java_desc = _desc_from_java(java_saved)
+        assert got["card"] == fixture_java["card"] == java_saved["card"]
+        assert got["name"] == fixture_java["name"] == java_saved["name"]
+        assert got["description"] == fixture_desc == java_desc
+        assert _sorted_ops(got["ops"]) == _sorted_ops(fixture_java["ops"])
+        assert _sorted_ops(got["ops"]) == _sorted_ops(java_saved["ops"])
 
-    @pytest.mark.parametrize("filename", ("cyclic3.ua", "m3.ua", "n5.ua"))
+    @pytest.mark.parametrize(
+        "filename",
+        ("cyclic3.ua", "m3.ua", "n5.ua", "lat2-01.ua"),
+    )
     def test_java_write_loads_in_python(self, filename: str, tmp_path: Path):
         fixture = ALGEBRAS / filename
         out = tmp_path / f"java_{filename}"
@@ -292,38 +311,32 @@ print("JSON:" + json.dumps({"written": out_path}))
                 extra_env={"UACALC_UA_PATH": rel_out},
             )
         )
+        fixture_java = json.loads(
+            _run_jython(
+                self._JAVA_READ_UA,
+                extra_env={"UACALC_UA_PATH": rel_in},
+            )
+        )
         got = _algebra_summary(B)
-        assert got["card"] == java["card"]
+        assert got["card"] == java["card"] == fixture_java["card"]
+        assert got["name"] == java["name"] == fixture_java["name"]
+        assert got["description"] == _desc_from_java(java) == _desc_from_java(
+            fixture_java
+        )
         assert _sorted_ops(got["ops"]) == _sorted_ops(java["ops"])
-        if java["desc"]:
-            assert got["description"] == java["desc"]
+        assert len(got["ops"]) == len(fixture_java["ops"])
 
 
-_JAVA_CONSTRUCTIONS = r"""
+_JAVA_CONSTRUCTIONS = (
+    r"""
 from org.uacalc.io import AlgebraIO
 from org.uacalc.alg import ProductAlgebra, PowerAlgebra, QuotientAlgebra, Subalgebra
 from org.uacalc.alg.conlat import BasicPartition
 from java.util import ArrayList
 import json
-
-def tables(alg):
-    out = []
-    for op in list(alg.operations()):
-        arity = op.arity()
-        size = alg.cardinality()
-        vals = []
-        if arity == 0:
-            vals.append(int(op.intValueAt([])))
-        else:
-            def rec(prefix):
-                if len(prefix) == arity:
-                    vals.append(int(op.intValueAt(prefix)))
-                    return
-                for i in range(size):
-                    rec(prefix + [i])
-            rec([])
-        out.append({"name": op.symbol().name(), "arity": arity, "table": vals})
-    return out
+"""
+    + _JAVA_ALG_TABLES_SNIPPET
+    + r"""
 
 def prod_universe(alg):
     labels = []
@@ -372,6 +385,7 @@ out = {
 }
 print("JSON:" + json.dumps(out))
 """
+)
 
 
 _JAVA_CONSTRUCTION_CACHE: dict[str, Any] | None = None
@@ -479,6 +493,104 @@ out = {
 }
 print("JSON:" + json.dumps(out))
 """
+
+
+_JAVA_TOTALLY_SYMMETRIC = r"""
+from org.uacalc.alg.op import Operations
+import json
+
+def _java_is_totally_symmetric(op):
+    if op.arity() == 0:
+        op.intValueAt([])
+        return True
+    return bool(Operations.isTotallySymmetric(op))
+
+cases = [
+    ("and3", 3, 2, [0, 0, 0, 0, 0, 0, 1, 1]),
+    ("xor3", 3, 2, [0, 1, 1, 0, 1, 0, 0, 1]),
+    ("zero", 0, 2, [1]),
+    ("id", 1, 2, [0, 1]),
+]
+out = []
+for name, arity, size, table in cases:
+    op = Operations.makeIntOperation(name, arity, size, table)
+    out.append({
+        "name": name,
+        "is_totally_symmetric": _java_is_totally_symmetric(op),
+    })
+print("JSON:" + json.dumps(out))
+"""
+
+
+class TestTotallySymmetricJavaParity:
+    _CASES = (
+        ("and3", 3, 2, [0, 0, 0, 0, 0, 0, 1, 1]),
+        ("xor3", 3, 2, [0, 1, 1, 0, 1, 0, 0, 1]),
+        ("zero", 0, 2, [1]),
+        ("id", 1, 2, [0, 1]),
+    )
+
+    def test_matches_java_on_synthetic_operations(self):
+        payload = {rec["name"]: rec for rec in json.loads(_run_jython(_JAVA_TOTALLY_SYMMETRIC))}
+        for name, arity, size, table in self._CASES:
+            lib = Operations.make_int_operation(name, arity, size, table)
+            got = bool(Operations.is_totally_symmetric(lib))
+            assert got == payload[name]["is_totally_symmetric"], (name, got, payload[name])
+
+
+class TestDescriptionMetadataJavaParity:
+    _JAVA_READ_UA = TestUaXmlInteropJavaParity._JAVA_READ_UA
+
+    @staticmethod
+    def _minimal_ua(alg_name: str, desc_block: str) -> str:
+        return f"""<?xml version="1.0"?>
+<algebra>
+  <basicAlgebra>
+    <algName>{alg_name}</algName>
+    {desc_block}
+    <cardinality>2</cardinality>
+    <operations>
+      <op>
+        <opSymbol>
+          <opName>f</opName>
+          <arity>2</arity>
+        </opSymbol>
+        <opTable>
+          <intArray>
+            <row r="[0]">0,0</row>
+            <row r="[1]">0,1</row>
+          </intArray>
+        </opTable>
+      </op>
+    </operations>
+  </basicAlgebra>
+</algebra>"""
+
+    @pytest.mark.parametrize(
+        ("alg_name", "desc_block", "expected_desc"),
+        [
+            ("nodesc", "", None),
+            ("emptydesc", "<desc></desc>", ""),
+            ("wsdesc", "<desc>   </desc>", ""),
+            ("uni", "<desc>алгебра café</desc>", "алгебра café"),
+            ("esc", "<desc>A &amp; B &lt;C&gt;</desc>", "A & B <C>"),
+        ],
+    )
+    def test_read_algebra_file_matches_java(
+        self, tmp_path: Path, alg_name: str, desc_block: str, expected_desc: str | None
+    ):
+        path = tmp_path / f"{alg_name}.ua"
+        path.write_text(self._minimal_ua(alg_name, desc_block), encoding="utf-8")
+        rel = os.path.relpath(path, REPO_ROOT)
+        java = json.loads(
+            _run_jython(
+                self._JAVA_READ_UA,
+                extra_env={"UACALC_UA_PATH": rel},
+            )
+        )
+        py = ua.load(path).small_algebra().description()
+        assert _desc_from_java(java) == expected_desc
+        assert py == expected_desc
 
 
 class TestHomomorphismJavaParity:
