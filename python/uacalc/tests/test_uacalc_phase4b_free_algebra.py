@@ -120,6 +120,61 @@ class TestConstructionAndParity:
         assert set(F.id_terms()) <= set(F.terms())
         assert F.element_of_term("x") == F.generators[0]
 
+
+class TestTermOfLabelTypes:
+    def test_bool_coordinates_do_not_match_int_universe(self):
+        F = ua.free_algebra(_load("cyclic2.ua"), 2)
+        element = F.universe[0]
+        assert F.term_of(element) == F.terms()[0]
+        bool_coords = tuple(bool(coord) for coord in element)
+        assert bool_coords == element
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of(bool_coords)
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of(list(bool_coords))
+
+    def test_int_coordinates_do_not_match_bool_base_labels(self):
+        base = ua.Algebra([False, True], {"neg": [True, False]}, name="B2")
+        F = ua.free_algebra(base, 2)
+        element = F.universe[0]
+        assert all(type(coord) is int for coord in element)
+        assert F.term_of(element) == F.terms()[0]
+        # Coordinates of a free algebra are integer indices of the base
+        # universe, even when the base labels are bools.
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of(tuple(bool(coord) for coord in element))
+
+    def test_numpy_bool_coordinates_are_rejected(self):
+        np = pytest.importorskip("numpy")
+        F = ua.free_algebra(_load("cyclic2.ua"), 2)
+        element = F.universe[0]
+        numpy_coords = tuple(np.bool_(coord) for coord in element)
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of(numpy_coords)
+
+    def test_intenum_coordinates_follow_universe_key(self):
+        from enum import IntEnum
+
+        class Bit(IntEnum):
+            F = 0
+            T = 1
+
+        F = ua.free_algebra(_load("cyclic2.ua"), 2)
+        element = F.universe[0]
+        enum_coords = tuple(Bit(coord) for coord in element)
+        assert F.term_of(enum_coords) == F.term_of(element)
+
+    def test_none_and_mixed_base_labels_round_trip(self):
+        base = ua.Algebra([None, 0, "a"], {"id": [None, 0, "a"]}, name="Mixed")
+        F = ua.free_algebra(base, 1)
+        for element, term in zip(F.universe, F.terms(), strict=True):
+            assert F.term_of(element) == term
+            assert None in element or 0 in element or "a" in element
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of((False,))
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of(("missing",))
+
     def test_custom_labeled_algebra(self):
         A = ua.Algebra(
             ["zero", "one"],

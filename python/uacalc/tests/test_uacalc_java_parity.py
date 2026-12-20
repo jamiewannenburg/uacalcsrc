@@ -1,4 +1,4 @@
-"""Live Java/Jython parity for the public ``uacalc`` API (Phases 1, 2, 5).
+"""Live Java/Jython parity for the public ``uacalc`` API (Phases 1, 2, 4B, 5).
 
 Java (``uacalc.jar`` via Jython) is the source of truth. Each comparison
 runs the same algebra through ``import uacalc`` and through
@@ -666,3 +666,282 @@ class TestOperationSymbolCounterIsolation:
         xml = (tmp_path / "counter.xml").read_text(encoding="utf-8")
         assert "<opName>b_0</opName>" in xml
         assert "<opName>b_7</opName>" not in xml
+
+
+FREE_PARITY_ALGEBRAS = (
+    "cyclic2.ua",
+    "cyclic3.ua",
+    "lat2.ua",
+    "n5.ua",
+    "m3.ua",
+    "ba2.ua",
+    "polin.ua",
+)
+
+_JAVA_FREE_SCRIPT = r"""
+from org.uacalc.io import AlgebraIO
+from org.uacalc.alg import FreeAlgebra
+from org.uacalc.ui.tm import ProgressReport
+import json
+import os
+
+name = os.environ["UACALC_PARITY_ALG"]
+path = os.path.join("resources/algebras", name)
+alg = AlgebraIO.readAlgebraFile(path)
+
+def coords(elt):
+    return [int(elt.get(i)) for i in range(elt.universeSize())]
+
+def gens_of(F):
+    out = []
+    for g in list(F.generators()):
+        out.append(coords(g))
+    return out
+
+def terms_of(F):
+    return [str(t).replace(" ", "") for t in list(F.getTerms())]
+
+def ids_of(F):
+    return [str(t).replace(" ", "") for t in list(F.getIdempotentTerms())]
+
+def univ_of(F):
+    out = []
+    for i in range(F.cardinality()):
+        out.append(coords(F.getElement(i)))
+    return out
+
+def term_of_each(F):
+    out = []
+    for i in range(F.cardinality()):
+        elt = F.getElement(i)
+        out.append(str(F.getTerm(elt)).replace(" ", ""))
+    return out
+
+def record(F):
+    return {
+        "card": int(F.cardinality()),
+        "generators": gens_of(F),
+        "universe": univ_of(F),
+        "terms": terms_of(F),
+        "term_of": term_of_each(F),
+        "id_terms": ids_of(F),
+        "variables": [str(v).replace(" ", "") for v in list(F.getVariables())],
+    }
+
+default = FreeAlgebra(alg, 2)
+deferred = FreeAlgebra(alg, 2, False)
+decomposed = FreeAlgebra(alg, 2, True, True, True, None, ProgressReport())
+out = {
+    "default": record(default),
+    "deferred_card_before": int(deferred.cardinality()),
+    "deferred_generators": gens_of(deferred),
+    "decompose": record(decomposed),
+}
+print("JSON:" + json.dumps(out))
+"""
+
+_JAVA_FREE_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _java_free_record(filename: str) -> dict[str, Any]:
+    cached = _JAVA_FREE_CACHE.get(filename)
+    if cached is not None:
+        return cached
+    _require_jython()
+    env = os.environ.copy()
+    env["CLASSPATH"] = str(JYTHON_JAR)
+    env["UACALC_PARITY_ALG"] = filename
+    proc = subprocess.run(
+        [str(JYTHON), "-c", _JAVA_FREE_SCRIPT],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"Jython failed ({proc.returncode}) for {filename}:\n{proc.stderr}\n{proc.stdout}"
+        )
+    lines = [line for line in proc.stdout.splitlines() if line.startswith("JSON:")]
+    assert lines, f"Jython produced no JSON payload for {filename}:\n{proc.stdout}\n{proc.stderr}"
+    rec = json.loads(lines[-1][len("JSON:") :])
+    _JAVA_FREE_CACHE[filename] = rec
+    return rec
+
+
+def _python_free_record(F: ua.FreeAlgebra) -> dict[str, Any]:
+    universe = [list(element) for element in F.universe]
+    terms = [str(term).replace(" ", "") for term in F.terms()]
+    return {
+        "card": F.cardinality(),
+        "generators": [list(gen) for gen in F.generators],
+        "universe": universe,
+        "terms": terms,
+        "term_of": [str(F.term_of(element)).replace(" ", "") for element in F.universe],
+        "id_terms": [str(term).replace(" ", "") for term in F.id_terms()],
+        "variables": [str(var).replace(" ", "") for var in F.variables()],
+    }
+
+
+class TestFreeAlgebraJavaParity:
+    @pytest.mark.parametrize("filename", FREE_PARITY_ALGEBRAS)
+    def test_default_free_algebra_matches_java(self, filename):
+        expected = _java_free_record(filename)["default"]
+        got = _python_free_record(ua.free_algebra(_load(filename), 2))
+        assert got == expected, (filename, got, expected)
+
+    @pytest.mark.parametrize("filename", FREE_PARITY_ALGEBRAS)
+    def test_deferred_universe_matches_java(self, filename):
+        expected = _java_free_record(filename)
+        A = _load(filename)
+        deferred = ua.free_algebra(A, 2, make_universe=False)
+        assert [list(gen) for gen in deferred.generators] == expected["deferred_generators"]
+        assert [str(var).replace(" ", "") for var in deferred.variables()] == expected[
+            "default"
+        ]["variables"]
+        # Java reports cardinality -1 before makeUniverse; Python materializes
+        # on first universe access and then matches the default constructor.
+        assert deferred.cardinality() == expected["default"]["card"]
+        assert _python_free_record(deferred) == expected["default"]
+
+    @pytest.mark.parametrize("filename", FREE_PARITY_ALGEBRAS)
+    def test_decompose_matches_java(self, filename):
+        expected = _java_free_record(filename)["decompose"]
+        got = _python_free_record(ua.free_algebra(_load(filename), 2, decompose=True))
+        assert got == expected, (filename, got, expected)
+
+
+_JAVA_RELATIONS_SCRIPT = r"""
+from org.uacalc.io import AlgebraIO
+from org.uacalc.alg import FreeAlgebra
+from org.uacalc.ui.tm import ProgressReport
+from org.uacalc.terms import Terms, Variable, NonVariableTerm
+from org.uacalc.eq import Equation
+from java.util import ArrayList
+import json
+
+def coords(elt):
+    return [int(elt.get(i)) for i in range(elt.universeSize())]
+
+def record(F):
+    gens = [coords(g) for g in list(F.generators())]
+    univ = [coords(F.getElement(i)) for i in range(F.cardinality())]
+    terms = [str(t).replace(" ", "") for t in list(F.getTerms())]
+    return {
+        "card": int(F.cardinality()),
+        "generators": gens,
+        "universe": univ,
+        "terms": terms,
+    }
+
+n5 = AlgebraIO.readAlgebraFile("resources/algebras/n5.ua")
+n5_rels = ArrayList()
+n5_rels.add(Equation(Terms.stringToTerm("join(x,y)"), Terms.stringToTerm("join(y,x)")))
+n5_F = FreeAlgebra(n5, 2, n5_rels, ProgressReport())
+
+c2 = AlgebraIO.readAlgebraFile("resources/algebras/cyclic2.ua")
+plus_sym = c2.operations().get(0).symbol()
+
+def plus(a, b):
+    children = ArrayList()
+    children.add(a)
+    children.add(b)
+    return NonVariableTerm(plus_sym, children)
+
+c2_rels = ArrayList()
+c2_rels.add(Equation(plus(Variable.x, Variable.x), plus(Variable.y, Variable.y)))
+c2_F = FreeAlgebra(c2, 2, c2_rels, ProgressReport())
+
+print("JSON:" + json.dumps({"n5": record(n5_F), "cyclic2": record(c2_F)}))
+"""
+
+
+class TestFreeAlgebraRelationsJavaParity:
+    def test_presented_algebras_match_java(self):
+        payload = json.loads(_run_jython(_JAVA_RELATIONS_SCRIPT, timeout=60))
+        n5 = ua.free_algebra(
+            _load("n5.ua"), 2, relations=["join(x,y) = join(y,x)"]
+        )
+        got_n5 = {
+            "card": n5.cardinality(),
+            "generators": [list(gen) for gen in n5.generators],
+            "universe": [list(element) for element in n5.universe],
+            "terms": [str(term).replace(" ", "") for term in n5.terms()],
+        }
+        assert got_n5 == payload["n5"]
+
+        c2 = _load("cyclic2.ua")
+        plus = c2.term_ops()["+"]
+        x, y = ua.vars("x y")
+        presented = ua.free_algebra(
+            c2, 2, relations=[ua.Eq(plus(x, x), plus(y, y))]
+        )
+        got_c2 = {
+            "card": presented.cardinality(),
+            "generators": [list(gen) for gen in presented.generators],
+            "universe": [list(element) for element in presented.universe],
+            "terms": [str(term).replace(" ", "") for term in presented.terms()],
+        }
+        assert got_c2 == payload["cyclic2"]
+
+
+_JAVA_FIND_EQUATION_SCRIPT = r"""
+from org.uacalc.io import AlgebraIO
+from org.uacalc.alg.FreeAlgebra import findEquationOfAnotB
+from org.uacalc.ui.tm import ProgressReport
+import json
+import os
+
+
+class QuietReport(ProgressReport):
+    def setTimeLeft(self, time):
+        pass
+    def setTimeNext(self, time):
+        pass
+
+cases = [
+    ("cyclic2.ua", "cyclic3.ua", [0, 1, 2]),
+    ("cyclic3.ua", "cyclic2.ua", [0, 1]),
+    ("cyclic2.ua", "cyclic2.ua", [0, 1]),
+    ("lat2.ua", "n5.ua", [0, 1, 2, 3, 4]),
+    ("n5.ua", "lat2.ua", [0, 1]),
+    ("m3.ua", "lat2.ua", [0, 1]),
+    ("lat2.ua", "m3.ua", [0, 1, 2, 3, 4]),
+]
+out = []
+for a_name, b_name, gens in cases:
+    A = AlgebraIO.readAlgebraFile(os.path.join("resources/algebras", a_name))
+    B = AlgebraIO.readAlgebraFile(os.path.join("resources/algebras", b_name))
+    eq = findEquationOfAnotB(A, B, gens, QuietReport())
+    rec = {
+        "a": a_name,
+        "b": b_name,
+        "gens": gens,
+        "found": eq is not None,
+        "equation": None if eq is None else str(eq).replace(" ", ""),
+        "holds_in_a": None if eq is None else (eq.findFailure(A) is None),
+        "holds_in_b": None if eq is None else (eq.findFailure(B) is None),
+    }
+    out.append(rec)
+print("JSON:" + json.dumps(out))
+"""
+
+
+class TestFindEquationJavaParity:
+    def test_witnesses_agree_with_java(self):
+        payload = json.loads(_run_jython(_JAVA_FIND_EQUATION_SCRIPT, timeout=90))
+        for rec in payload:
+            A = _load(rec["a"])
+            B = _load(rec["b"])
+            eq = ua.find_equation_of_a_not_b(A, B, rec["gens"])
+            found = eq is not None
+            assert found is rec["found"], (rec, None if eq is None else str(eq))
+            if eq is None:
+                continue
+            assert A.satisfies(eq) is True
+            assert B.satisfies(eq) is False
+            if rec["equation"] is not None:
+                assert rec["holds_in_a"] is True
+                assert rec["holds_in_b"] is False
+
