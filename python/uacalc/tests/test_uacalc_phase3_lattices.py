@@ -176,6 +176,87 @@ class TestCongruenceView:
         assert set(ua.lat.meet_irreducibles(con)) <= set(con.universe())
 
 
+class TestConLatticeExtendedApi:
+    def test_principals_and_cg_pairs_string_labels(self):
+        A = ua.Algebra(
+            ["a", "b", "c"],
+            {"+": lambda x, y: x},
+            name="left",
+        )
+        con = A.con()
+        principals = con.principals()
+        assert principals
+        assert all(isinstance(p, Congruence) for p in principals)
+        theta = con.cg("a", "b")
+        pair = con.cg_pairs(theta)
+        assert pair is not None
+        assert set(pair) <= {"a", "b", "c"}
+
+    def test_principals_rejects_mixed_bool_int_universe(self):
+        A = ua.Algebra([False, True], {"f": lambda x, y: x})
+        con = A.con()
+        with pytest.raises(ValueError, match="not in the universe"):
+            con.cg(0, 1)
+        principals = con.principals()
+        assert len(principals) >= 1
+
+    def test_monolith_and_perm_level_on_simple_algebra(self):
+        A = _load("cyclic3.ua")
+        con = A.con()
+        mono = con.monolith()
+        assert mono is not None
+        assert con.is_subdirectly_irreducible() is True
+        assert isinstance(con.permutability_level(), int)
+        assert con.permutability_level() >= 0
+
+    def test_monolith_none_when_not_subdirectly_irreducible(self):
+        c2 = _load("cyclic2.ua")
+        P = ua.product(c2, c2)
+        con = P.con()
+        assert len(ua.lat.atoms(con)) > 1
+        assert con.is_subdirectly_irreducible() is False
+        assert con.monolith() is None
+
+    def test_cg_pairs_none_for_non_principal_congruence(self):
+        A = _load("lyndon.ua")
+        con = A.con()
+        assert con.cg_pairs(con.zero()) is None
+        principal_set = set(con.principals())
+        jis = ua.lat.join_irreducibles(con)
+        assert len(jis) >= 2
+        theta = None
+        for i, left in enumerate(jis):
+            for right in jis[i + 1 :]:
+                if con.leq(left, right) or con.leq(right, left):
+                    continue
+                joined = con.join(left, right)
+                if joined not in principal_set:
+                    theta = joined
+                    break
+            if theta is not None:
+                break
+        assert theta is not None
+        assert con.cg_pairs(theta) is None
+
+    def test_one_element_algebra_con_api(self):
+        one = ua.Algebra([0], {"c": 0})
+        con = one.con()
+        assert con.cardinality() == 1
+        assert con.principals() == ()
+        assert con.monolith() is None
+        assert con.cg_pairs(con.zero()) is None
+        assert isinstance(con.permutability_level(), int)
+
+    def test_principals_memory_limit_without_poisoning_view(self):
+        A = _load("sym3.ua")
+        con = A.con()
+        with ua.limits(memory_mb=0):
+            with pytest.raises(ua.MemoryLimitError):
+                tuple(con.principals())
+        assert con.cardinality() >= 2
+        assert con.zero() == con.meet(con.zero(), con.one())
+
+
 class TestSubalgebraView:
     def test_cyclic3_subuniverses(self):
         A = _load("cyclic3.ua")
