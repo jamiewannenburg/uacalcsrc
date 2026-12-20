@@ -76,7 +76,21 @@ def _extension_candidates() -> list[pathlib.Path]:
                     continue
                 seen.add(key)
                 matches.append(path)
-    matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    # Prefer the checkout's ``python/uacalc_lib`` artifact over a stale copy in
+    # site-packages when both exist (common on Windows after ``maturin develop``).
+    roots_resolved = [r.resolve() for r in roots]
+    dev_roots = roots_resolved[1:] if len(roots_resolved) > 1 else []
+
+    def _sort_key(path: pathlib.Path) -> tuple[int, float]:
+        resolved = path.resolve()
+        parent = resolved.parent
+        from_dev_tree = bool(
+            dev_roots and any(parent == dev_root for dev_root in dev_roots)
+        )
+        priority = 1 if from_dev_tree else 0
+        return (priority, path.stat().st_mtime)
+
+    matches.sort(key=_sort_key, reverse=True)
     return matches
 
 
