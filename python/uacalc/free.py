@@ -190,15 +190,15 @@ class FreeAlgebra(Algebra):
         max_size = self._limit_max_size if max_size is _UNSET else max_size
         with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
             lib_call(self._free_raw.compute_universe)
-        filled = _wrap_free_algebra(
-            self._free_raw,
-            self._base,
-            num_gens=self._num_gens,
-            name=self._name,
-            make_universe=True,
-            thin_generators=self._thin_generators,
-            decompose=self._decompose,
-        )
+            filled = _wrap_free_algebra(
+                self._free_raw,
+                self._base,
+                num_gens=self._num_gens,
+                name=self._name,
+                make_universe=True,
+                thin_generators=self._thin_generators,
+                decompose=self._decompose,
+            )
         self._universe = filled._universe
         self._name = filled._name
         self._operations = filled._operations

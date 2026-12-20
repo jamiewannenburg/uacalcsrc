@@ -227,9 +227,11 @@ class TestConstructionAndParity:
         presented_str = ua.free_algebra(
             _load("n5.ua"), 2, relations=["join(x,y) = join(y,x)"]
         )
+        collapsed = ua.free_algebra(c2, 2, relations=["x=y"])
         assert presented.cardinality() >= 1
         assert presented.cardinality() <= ua.free_algebra(c2, 2).cardinality()
         assert presented_str.cardinality() >= 1
+        assert collapsed.cardinality() == 2
 
 
 class TestLimits:
@@ -271,6 +273,12 @@ class TestLimits:
             with pytest.raises(ua.SizeLimitError, match="element limit"):
                 ua.free_algebra(m3, 2, decompose=True)
         assert ua.free_algebra(m3, 2, decompose=True).cardinality() == 4
+        with pytest.raises(ua.TimeLimitError, match="time limit"):
+            ua.free_algebra(m3, 2, decompose=True, timeout=0)
+        with pytest.raises(ua.MemoryLimitError, match="memory limit"):
+            ua.free_algebra(m3, 2, decompose=True, memory_mb=0)
+        with pytest.raises(ua.SizeLimitError, match="element limit"):
+            ua.free_algebra(m3, 2, decompose=True, max_size=1)
 
     def test_deferred_per_call_max_size_is_honored(self):
         m3 = _load("m3.ua")
@@ -279,6 +287,12 @@ class TestLimits:
             deferred.cardinality()
         unlimited = ua.free_algebra(m3, 3, make_universe=False)
         assert unlimited.cardinality() == 28
+        deferred_large = ua.free_algebra(m3, 3, make_universe=False, max_size=10000)
+        with ua.limits(max_size=5):
+            assert deferred_large.cardinality() == 28
+        deferred_none = ua.free_algebra(m3, 3, make_universe=False, max_size=None)
+        with ua.limits(max_size=5):
+            assert deferred_none.cardinality() == 28
 
     def test_find_equation_limits_raise_clean_errors(self):
         c2 = _load("cyclic2.ua")
@@ -292,6 +306,8 @@ class TestLimits:
         with ua.limits(max_size=1):
             with pytest.raises(ua.SizeLimitError, match="element limit"):
                 ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2])
+        with pytest.raises(ua.TimeLimitError, match="time limit"):
+            ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2], timeout=0)
 
     def test_generator_power_overflow_is_size_limit(self):
         c2 = _load("cyclic2.ua")
