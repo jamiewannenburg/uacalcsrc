@@ -2038,6 +2038,15 @@ fn sd_path(
     None
 }
 
+/// Java ``Malcev.sdPath``: path from ``g0`` to ``g2`` in the SD closure of ``subalg``.
+pub fn sd_path_pub(
+    mut subalg: Vec<IntArray>,
+    g0: IntArray,
+    g2: IntArray,
+) -> Option<Vec<IntArray>> {
+    sd_path(&mut subalg, &g0, &g2)
+}
+
 /// Find SD terms for the algebra.
 ///
 /// # Arguments
@@ -3449,13 +3458,15 @@ where
 /// * `Ok(true)` - A Day quadruple exists
 /// * `Ok(false)` - No Day quadruple exists
 /// * `Err(String)` - If there's an error during computation
-pub fn day_quadruple(
+pub fn day_quadruple<T>(
     a: usize,
     b: usize,
     c: usize,
     d: usize,
-    con_lat: &mut crate::alg::conlat::CongruenceLattice<IntArray>,
+    con_lat: &mut crate::alg::conlat::CongruenceLattice<T>,
 ) -> Result<bool, String>
+where
+    T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static,
 {
     // Compute the congruences:
     // cgcd = Cg(c, d)
