@@ -363,6 +363,7 @@ class Operation:
         arity: int | None = None,
         _index: dict[Any, int] | None = None,
     ) -> Operation:
+        """Build an operation from a callable on universe labels."""
         u, index = _universe_prelude(universe, index=_index)
         n = len(u)
         resolved_arity = arity if arity is not None else _infer_callable_arity(func)
@@ -398,6 +399,7 @@ class Operation:
         arity: int | None = None,
         _index: dict[Any, int] | None = None,
     ) -> Operation:
+        """Build an operation from a UACalc-style table of universe labels."""
         u, index = _universe_prelude(universe, index=_index)
         n = len(u)
         resolved = _infer_table_arity(table, n, arity=arity, index=index)
@@ -416,6 +418,7 @@ class Operation:
         arity: int | None = None,
         _index: dict[Any, int] | None = None,
     ) -> Operation:
+        """Build an operation from a mapping of argument-label tuples to labels."""
         u, index = _universe_prelude(universe, index=_index)
         n = len(u)
         if not mapping:

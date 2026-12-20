@@ -3,6 +3,7 @@ use std::sync::Arc;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::conversion::IntoPyObjectExt;
+use pyo3::types::PyBool;
 
 /// Stable Python-facing labels for a dense Rust universe `0..n`.
 ///
@@ -64,8 +65,14 @@ impl PyUniverseMap {
 
     pub(crate) fn is_dense_integer_identity(&self, py: Python<'_>) -> bool {
         self.labels.iter().enumerate().all(|(index, label)| {
+            let obj = label.bind(py);
+            // PyO3 extracts Python bool as i32 (`True` -> 1, `False` -> 0).
+            // Bool universes must keep their element map so labels stay bools.
+            if obj.is_instance_of::<PyBool>() {
+                return false;
+            }
             matches!(
-                label.bind(py).extract::<i32>(),
+                obj.extract::<i32>(),
                 Ok(value) if value == index as i32
             )
         })

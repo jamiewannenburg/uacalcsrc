@@ -249,46 +249,57 @@ def fixed_k_edge_term(alg: Any, k: int) -> Term | None:
 
 
 def nu_term_idempotent(alg: Any, arity: int) -> bool:
+    """Whether ``alg`` has a near-unanimity term of the given arity (idempotent search)."""
     return bool(_call_plain("nu_term_idempotent", alg, arity))
 
 
 def nu_term_idempotent_bad(alg: Any, arity: int) -> bool:
+    """Java ``nuTermIdempotentBad``: alternate idempotent near-unanimity search."""
     return bool(_call_plain("nu_term_idempotent_bad", alg, arity))
 
 
 def is_congruence_dist_idempotent(alg: Any) -> bool:
+    """Whether the idempotent algebra ``alg`` generates a congruence-distributive variety."""
     return bool(_call_plain("is_congruence_dist_idempotent", alg))
 
 
 def is_congruence_modular_idempotent(alg: Any) -> bool:
+    """Whether the idempotent algebra ``alg`` generates a congruence-modular variety."""
     return bool(_call_plain("is_congruence_modular_idempotent", alg))
 
 
 def congruence_modular_variety(alg: Any) -> bool:
+    """Whether ``alg`` generates a congruence-modular variety."""
     return bool(_call_plain("congruence_modular_variety", alg))
 
 
 def cyclic_term_idempotent(alg: Any, arity: int) -> bool:
+    """Whether the idempotent algebra ``alg`` has a cyclic term of the given arity."""
     return bool(_call_plain("cyclic_term_idempotent", alg, arity))
 
 
 def fixed_k_qwnu(alg: Any, arity: int) -> bool:
+    """Whether ``alg`` has a fixed-arity quasi weak near-unanimity term."""
     return bool(_call_plain("fixed_k_qwnu", alg, arity))
 
 
 def fixed_k_edge_idempotent(alg: Any, level: int) -> bool:
+    """Whether the idempotent algebra ``alg`` has a k-edge term at ``level``."""
     return bool(_call_plain("fixed_k_edge_idempotent", alg, level))
 
 
 def fixed_k_perm_idempotent(alg: Any, level: int) -> bool:
+    """Whether the idempotent algebra ``alg`` has a k-permutation term at ``level``."""
     return bool(_call_plain("fixed_k_perm_idempotent", alg, level))
 
 
 def jonsson_level(alg: Any) -> int:
+    """Jónsson level of ``alg`` (Java ``jonssonLevel``)."""
     return int(_call_plain("jonsson_level", alg))
 
 
 def perm_level_idempotent(alg: Any) -> int:
+    """Permutation level of the idempotent algebra ``alg``."""
     return int(_call_plain("perm_level_idempotent", alg))
 
 
@@ -344,6 +355,7 @@ def find_day_quadruple_in_square(alg: Any) -> tuple[Any, Any, Any, Any] | None:
 
 
 def sd_meet_idempotent(alg: Any) -> tuple[Any, Any] | None:
+    """An SD-meet witness pair of universe labels, or ``None``."""
     raw, universe, _ = _algebra_parts(alg)
     found = lib_call(_lib_alg().sd_meet_idempotent, raw)
     labels = _labels(universe, found)
@@ -355,16 +367,19 @@ def sd_meet_idempotent(alg: Any) -> tuple[Any, Any] | None:
 
 
 def sd_idempotent(alg: Any) -> list[Any] | None:
+    """An SD witness of universe labels, or ``None``."""
     raw, universe, _ = _algebra_parts(alg)
     return _labels(universe, lib_call(_lib_alg().sd_idempotent, raw))
 
 
 def cp_idempotent(alg: Any) -> list[Any] | None:
+    """A CP witness of universe labels, or ``None``."""
     raw, universe, _ = _algebra_parts(alg)
     return _labels(universe, lib_call(_lib_alg().cp_idempotent, raw))
 
 
 def cube_term_blocker_idempotent(alg: Any) -> tuple[list[Any], list[Any]] | None:
+    """A cube-term blocker as two lists of universe labels, or ``None``."""
     raw, universe, _ = _algebra_parts(alg)
     found = lib_call(_lib_alg().cube_term_blocker_idempotent, raw)
     if found is None:
@@ -378,6 +393,7 @@ def cube_term_blocker_idempotent(alg: Any) -> tuple[list[Any], list[Any]] | None
 
 
 def type_set_idempotent(alg: Any) -> list[list[int]]:
+    """Tame-congruence type sets of the idempotent algebra ``alg``."""
     raw, _, _ = _algebra_parts(alg)
     rows = lib_call(_lib_alg().type_set_idempotent, raw)
     return [[int(x) for x in row] for row in rows]
@@ -393,24 +409,28 @@ def _types_call(name: str, alg: Any, types_found: Sequence[int] | None) -> list[
 def types_in_sof_a_idempotent(
     alg: Any, types_found: Sequence[int] | None = None
 ) -> list[int]:
+    """Types occurring in subalgebras of factors of ``alg``."""
     return _types_call("types_in_sof_a_idempotent", alg, types_found)
 
 
 def types_in_sof_a_strictly_simple_idempotent(
     alg: Any, types_found: Sequence[int] | None = None
 ) -> list[int]:
+    """Types occurring in strictly simple subalgebras of factors of ``alg``."""
     return _types_call("types_in_sof_a_strictly_simple_idempotent", alg, types_found)
 
 
 def types_in_sof_a_i_robust_decompdempotent(
     alg: Any, types_found: Sequence[int] | None = None
 ) -> list[int]:
+    """Types from the robust decomposition search (Java spelling preserved)."""
     return _types_call("types_in_sof_a_i_robust_decompdempotent", alg, types_found)
 
 
 def omitted_ideal_idempotent(
     alg: Any, types_found: Sequence[int] | None = None
 ) -> set[int]:
+    """Omitted types for the idempotent algebra ``alg``."""
     raw, _, _ = _algebra_parts(alg)
     if types_found is None:
         result = lib_call(_lib_alg().omitted_ideal_idempotent, raw)
@@ -444,6 +464,7 @@ def jonsson_level_path(
     g2: Sequence[int],
     alvin_variant: bool,
 ) -> list[list[int]] | None:
+    """Jónsson-level path on free-algebra coordinate rows (Java ``jonssonLevelPath``)."""
     path = lib_call(
         _lib_alg().jonsson_level_path,
         [list(row) for row in middle_zero],
@@ -462,6 +483,7 @@ def gumm_level_path(
     g0: Sequence[int],
     g2: Sequence[int],
 ) -> list[list[int]] | None:
+    """Gumm-level path on free-algebra coordinate rows (Java ``gummLevelPath``)."""
     path = lib_call(
         _lib_alg().gumm_level_path,
         [list(row) for row in middle_zero],
@@ -479,6 +501,7 @@ def hagemann_mitschke_level_path(
     g0: Sequence[int],
     g2: Sequence[int],
 ) -> list[list[int]] | None:
+    """Hagemann–Mitschke level path on coordinate rows (Java ``hagemannMitschkeLevelPath``)."""
     path = lib_call(
         _lib_alg().hagemann_mitschke_level_path,
         [list(row) for row in sub],
@@ -495,6 +518,7 @@ def jonsson_level_aux(
     g0: Sequence[int],
     g2: Sequence[int],
 ) -> int:
+    """Auxiliary Jónsson-level computation on coordinate rows."""
     return int(
         lib_call(
             _lib_alg().jonsson_level_aux,

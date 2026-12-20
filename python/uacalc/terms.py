@@ -409,9 +409,11 @@ class Eq:
         return {name: universe[int(idx)] for name, idx in raw_map.items()}
 
     def holds_in(self, alg: Any) -> bool:
+        """Return whether this equation holds in ``alg``."""
         return self.find_counterexample(alg) is None
 
     def check(self, alg: Any) -> bool:
+        """Alias of :meth:`holds_in`."""
         return self.holds_in(alg)
 
     def __str__(self) -> str:

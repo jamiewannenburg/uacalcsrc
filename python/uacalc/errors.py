@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+__all__ = [
+    "LimitError",
+    "MemoryLimitError",
+    "SizeLimitError",
+    "TimeLimitError",
+    "UACalcError",
+]
+
 
 class UACalcError(Exception):
     """Base exception for the :mod:`uacalc` Python API."""
