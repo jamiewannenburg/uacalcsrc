@@ -1105,7 +1105,7 @@ public class CongruenceLattice implements Lattice {
    * @return
    */
   public BinaryRelation Tg(int a, int b) {
-    if (principalCongruencesLookup != null && principalTolerancesLookup != null) {
+    if (principalCongruencesLookup != null) {
       BinaryRelation rel =  principalTolerancesLookup.get(new int[] {a, b});
       if (rel != null) return rel;
     }

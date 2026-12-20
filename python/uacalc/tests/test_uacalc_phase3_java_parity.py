@@ -103,6 +103,14 @@ def _sorted_cong_keys(congs: Any) -> list[str]:
     return sorted(_cong_key(c) for c in congs)
 
 
+def _tol_pairs_sorted(tol: Any) -> list[tuple[str, str]]:
+    pairs: set[tuple[str, str]] = set()
+    for a, b in tol:
+        pair = tuple(sorted((repr(a), repr(b))))
+        pairs.add((pair[0], pair[1]))
+    return sorted(pairs)
+
+
 def _lat_props(view: Any) -> dict[str, Any]:
     lat = view.lat()
     return {
@@ -122,6 +130,7 @@ def _python_phase3_record(filename: str) -> dict[str, Any]:
     sub = A.sub()
     u = A.universe
     a0, a1 = u[0], u[1] if len(u) > 1 else u[0]
+    tol = con.tg(a0, a1)
     z, o = con.zero(), con.one()
     principals = con.principals()
     rec: dict[str, Any] = {
@@ -140,18 +149,14 @@ def _python_phase3_record(filename: str) -> dict[str, Any]:
         "con_ji": _sorted_cong_keys(ua.lat.join_irreducibles(con)),
         "con_mi": _sorted_cong_keys(ua.lat.meet_irreducibles(con)),
         "con_atoms": _sorted_cong_keys(ua.lat.atoms(con)),
-        "con_coatoms": _sorted_cong_keys(ua.lat.coatoms(con)),
-        "con_covers_n": len(ua.lat.covers(con)),
         "con_principals_n": len(principals),
         "con_principals": _sorted_cong_keys(principals),
         "con_commutator_zo": _cong_key(con.commutator(z, o)),
         "con_centralizes": con.centralizes(z, o, z),
         "sub_sg_a0": _sub_key(sub.sg([a0])),
         "sub_ji": sorted(_sub_key(s) for s in ua.lat.join_irreducibles(sub)),
-        "sub_atoms": sorted(_sub_key(s) for s in ua.lat.atoms(sub)),
-        "sub_covers_n": len(ua.lat.covers(sub)),
         "con_lat": _lat_props(con),
-        "reps_zero": list(ua.lat.congruence_representatives(A, z)),
+        "tol_pairs": [list(p) for p in _tol_pairs_sorted(tol)],
     }
     mono = con.monolith()
     rec["con_monolith"] = _cong_key(mono) if mono is not None else None
@@ -164,8 +169,6 @@ def _python_phase3_record(filename: str) -> dict[str, Any]:
                     "pair": [repr(pair[0]), repr(pair[1])],
                 }
             )
-    tol = con.tg(a0, a1)
-    rec["tol_pairs_n"] = len(tuple(tol))
     return rec
 
 
@@ -189,6 +192,14 @@ def sub_key(bs, alg):
         repr(alg.getElement(int(bs.get(i)))) for i in range(bs.universeSize())
     )
     return json.dumps(labels)
+
+def tol_pairs_sorted(tol, alg):
+    out = set()
+    for p in tol.getPairs():
+        i, j = int(p.get(0)), int(p.get(1))
+        pair = tuple(sorted([repr(alg.getElement(i)), repr(alg.getElement(j))]))
+        out.add((pair[0], pair[1]))
+    return [list(p) for p in sorted(out)]
 
 def lat_check(univ_parts, join_fn, meet_fn, alg):
     elems = list(univ_parts)
@@ -251,6 +262,10 @@ path = os.path.join("resources", "algebras", name)
 alg = AlgebraIO.readAlgebraFile(path)
 con = alg.con()
 sub = alg.sub()
+b_idx = 1 if alg.cardinality() > 1 else 0
+tol = con.Tg(0, b_idx)
+tol_pairs = tol_pairs_sorted(tol, alg)
+
 u = alg.getUniverseList()
 a0 = alg.getElement(0)
 a1 = alg.getElement(1 if alg.cardinality() > 1 else 0)
@@ -265,10 +280,6 @@ def meet_part(a, b):
 
 con_univ = list(con.universe())
 con_lat = lat_check(con_univ, join_part, meet_part, alg)
-
-b_idx = 1 if alg.cardinality() > 1 else 0
-tol = con.Tg(0, b_idx)
-tol_pairs_n = tol.getPairs().size()
 
 principals = con.principals()
 cg_pairs_sample = []
@@ -314,7 +325,7 @@ out = {
     "con_lat": con_lat,
     "cg_pairs_sample": cg_pairs_sample,
     "con_monolith": atoms_java[0] if len(atoms_java) == 1 else None,
-    "tol_pairs_n": tol_pairs_n,
+    "tol_pairs": tol_pairs,
 }
 print("JSON:" + json.dumps(out))
 """
@@ -380,7 +391,7 @@ _COMPARE_KEYS = (
     "con_centralizes",
     "sub_sg_a0",
     "con_monolith",
-    "tol_pairs_n",
+    "tol_pairs",
 )
 
 
@@ -391,7 +402,14 @@ class TestPhase3AlgebraJavaParity:
         got = _python_phase3_record(filename)
         for key in _COMPARE_KEYS:
             assert got[key] == expected[key], (filename, key, got[key], expected[key])
-        if got["sub_card"] > 2:
+        if got["sub_card"] == 1:
+            assert got["sub_ji"] == [], (filename, "sub_ji", got["sub_ji"])
+            assert expected["sub_ji"] == ['["0", "1"]'], (
+                filename,
+                "java_sub_ji_at_singleton",
+                expected["sub_ji"],
+            )
+        elif got["sub_card"] >= 2:
             assert got["sub_ji"] == expected["sub_ji"], (filename, "sub_ji")
         assert got["con_lat"]["lat_card"] == expected["con_lat"]["lat_card"]
         assert (
