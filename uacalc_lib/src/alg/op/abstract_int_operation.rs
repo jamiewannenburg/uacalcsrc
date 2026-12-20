@@ -252,8 +252,16 @@ impl PyAbstractIntOperation {
     }
 
     fn is_totally_symmetric(&self) -> PyResult<bool> {
+        let arity = self.arity();
+        if arity == 0 {
+            return Err(PyValueError::new_err(
+                "isTotallySymmetric is undefined for arity-0 operations (Java ArrayIndexOutOfBoundsException)",
+            ));
+        }
+        if arity <= 1 {
+            return Ok(true);
+        }
         let arity = self.arity() as usize;
-        if arity <= 1 { return Ok(true); }
         // Check symmetry by swapping first two args across all tuples
         let mut all_args = Vec::new();
         self.generate_args_recursive(self.arity(), &mut Vec::new(), &mut all_args);

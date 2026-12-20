@@ -78,7 +78,7 @@ def _jython_available() -> bool:
 
 def _require_jython() -> None:
     if not _jython_available():
-        pytest.skip("Jython or jars/uacalc.jar not available")
+        pytest.skip("jython or uacalc.jar not available")
 
 
 def _run_jython(
@@ -116,11 +116,46 @@ def _load(name: str) -> ua.Algebra:
     return ua.load(path)
 
 
-def _op_property_record(op: ua.Operation) -> dict[str, bool]:
+_JAVA_TOTALLY_SYMMETRIC_AIOOBE = "ArrayIndexOutOfBoundsException"
+
+
+def _python_totally_symmetric_outcome(lib: Any) -> dict[str, Any]:
+    try:
+        return {"raises": False, "value": bool(Operations.is_totally_symmetric(lib))}
+    except ValueError:
+        return {"raises": True, "exception": "ValueError"}
+
+
+def _assert_totally_symmetric_parity(
+    java_outcome: dict[str, Any],
+    py_outcome: dict[str, Any],
+    *,
+    context: tuple[Any, ...] = (),
+) -> None:
+    if java_outcome.get("raises"):
+        assert py_outcome.get("raises"), (*context, java_outcome, py_outcome)
+        assert java_outcome.get("exception") == _JAVA_TOTALLY_SYMMETRIC_AIOOBE, (
+            *context,
+            java_outcome,
+        )
+    else:
+        assert not py_outcome.get("raises"), (*context, java_outcome, py_outcome)
+        assert py_outcome.get("value") == java_outcome.get("value"), (
+            *context,
+            py_outcome,
+            java_outcome,
+        )
+
+
+def _op_property_record(op: ua.Operation) -> dict[str, Any]:
     lib = op.to_uacalc_lib()
-    return {
-        name: bool(getattr(Operations, name)(lib)) for name in OPERATION_PROPERTY_CHECKS
-    }
+    out: dict[str, Any] = {}
+    for name in OPERATION_PROPERTY_CHECKS:
+        if name == "is_totally_symmetric":
+            out[name] = _python_totally_symmetric_outcome(lib)
+        else:
+            out[name] = bool(getattr(Operations, name)(lib))
+    return out
 
 
 def _desc_from_java(payload: dict[str, Any]) -> str | None:
@@ -176,6 +211,7 @@ from org.uacalc.io import AlgebraIO
 from org.uacalc.alg.op import Operations
 import json
 import os
+import sys
 
 path = os.path.join("resources/algebras", os.environ["UACALC_PARITY_ALG"])
 alg = AlgebraIO.readAlgebraFile(path)
@@ -183,12 +219,16 @@ out = {
     "is_idempotent": bool(alg.isIdempotent()),
     "ops": [],
 }
-def _java_is_totally_symmetric(op):
-    # Java Operations.isTotallySymmetric throws on arity 0 (empty arg incrementor).
-    if op.arity() == 0:
-        op.intValueAt([])
-        return True
-    return bool(Operations.isTotallySymmetric(op))
+def _java_totally_symmetric_outcome(op):
+    try:
+        return {"raises": False, "value": bool(Operations.isTotallySymmetric(op))}
+    except:
+        exc = sys.exc_info()[1]
+        try:
+            name = exc.getClass().getSimpleName()
+        except:
+            name = exc.__class__.__name__
+        return {"raises": True, "exception": str(name)}
 
 for op in list(alg.operations()):
     rec = {
@@ -199,7 +239,7 @@ for op in list(alg.operations()):
         "is_associative": bool(Operations.isAssociative(op)),
         "is_total": bool(Operations.isTotal(op)),
         "is_maltsev": bool(Operations.isMaltsev(op)),
-        "is_totally_symmetric": _java_is_totally_symmetric(op),
+        "is_totally_symmetric": _java_totally_symmetric_outcome(op),
     }
     out["ops"].append(rec)
 print("JSON:" + json.dumps(out))
@@ -227,7 +267,12 @@ class TestOperationPropertiesJavaParity:
             assert A.op(name).arity == rec["arity"], (filename, name)
             got = py_by_name[name]
             for key in OPERATION_PROPERTY_CHECKS:
-                assert got[key] == rec[key], (filename, name, key, got[key], rec[key])
+                if key == "is_totally_symmetric":
+                    _assert_totally_symmetric_parity(
+                        rec[key], got[key], context=(filename, name, key)
+                    )
+                else:
+                    assert got[key] == rec[key], (filename, name, key, got[key], rec[key])
 
 
 class TestUaXmlInteropJavaParity:
@@ -498,12 +543,18 @@ print("JSON:" + json.dumps(out))
 _JAVA_TOTALLY_SYMMETRIC = r"""
 from org.uacalc.alg.op import Operations
 import json
+import sys
 
-def _java_is_totally_symmetric(op):
-    if op.arity() == 0:
-        op.intValueAt([])
-        return True
-    return bool(Operations.isTotallySymmetric(op))
+def _java_totally_symmetric_outcome(op):
+    try:
+        return {"raises": False, "value": bool(Operations.isTotallySymmetric(op))}
+    except:
+        exc = sys.exc_info()[1]
+        try:
+            name = exc.getClass().getSimpleName()
+        except:
+            name = exc.__class__.__name__
+        return {"raises": True, "exception": str(name)}
 
 cases = [
     ("and3", 3, 2, [0, 0, 0, 0, 0, 0, 1, 1]),
@@ -516,7 +567,7 @@ for name, arity, size, table in cases:
     op = Operations.makeIntOperation(name, arity, size, table)
     out.append({
         "name": name,
-        "is_totally_symmetric": _java_is_totally_symmetric(op),
+        "is_totally_symmetric": _java_totally_symmetric_outcome(op),
     })
 print("JSON:" + json.dumps(out))
 """
@@ -532,10 +583,14 @@ class TestTotallySymmetricJavaParity:
 
     def test_matches_java_on_synthetic_operations(self):
         payload = {rec["name"]: rec for rec in json.loads(_run_jython(_JAVA_TOTALLY_SYMMETRIC))}
-        for name, arity, size, table in self._CASES:
-            lib = Operations.make_int_operation(name, arity, size, table)
-            got = bool(Operations.is_totally_symmetric(lib))
-            assert got == payload[name]["is_totally_symmetric"], (name, got, payload[name])
+        for name, _arity, size, table in self._CASES:
+            lib = Operations.make_int_operation(name, _arity, size, table)
+            py_outcome = _python_totally_symmetric_outcome(lib)
+            _assert_totally_symmetric_parity(
+                payload[name]["is_totally_symmetric"],
+                py_outcome,
+                context=(name,),
+            )
 
 
 class TestDescriptionMetadataJavaParity:
@@ -645,3 +700,6 @@ class TestCustomUniverseAlgebras:
         assert Operations.is_idempotent(lib)
         assert Operations.is_total(lib)
         assert not Operations.is_maltsev(lib)
+        assert op.arity == 0
+        with pytest.raises(ValueError):
+            Operations.is_totally_symmetric(lib)

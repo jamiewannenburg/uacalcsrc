@@ -124,8 +124,11 @@ pub fn is_totally_symmetric_impl(op: &dyn Operation) -> Result<bool, String> {
     let arity = op.arity() as usize;
     let size = op.get_set_size();
     if arity == 0 {
-        let _ = op.int_value_at(&[])?;
-        return Ok(true);
+        // Java Operations.isTotallySymmetric throws ArrayIndexOutOfBoundsException on arity 0.
+        return Err(
+            "isTotallySymmetric is undefined for arity-0 operations (Java ArrayIndexOutOfBoundsException)"
+                .to_string(),
+        );
     }
     let mut arg = vec![0i32; arity];
     let mut tuples = Vec::new();
@@ -1055,7 +1058,7 @@ mod tests {
     #[test]
     fn test_is_totally_symmetric_unary_and_nullary() {
         let null = make_constant_int_operation(3, 1).unwrap();
-        assert!(is_totally_symmetric_impl(null.as_ref()).unwrap());
+        assert!(is_totally_symmetric_impl(null.as_ref()).is_err());
         let sym = OperationSymbol::new("neg", 1, false);
         let unary = IntOperation::new(sym, 2, vec![1, 0]).unwrap();
         assert!(is_totally_symmetric_impl(&unary).unwrap());
