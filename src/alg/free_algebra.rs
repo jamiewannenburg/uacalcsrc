@@ -401,6 +401,17 @@ impl FreeAlgebra
         Ok(FreeAlgebra { inner: sub_prod })
     }
 
+    /// Compute the universe of a free algebra constructed with `make_universe = false`.
+    ///
+    /// Java exposes this as a later `makeUniverse` step. If the universe is
+    /// already present, this is a no-op.
+    pub fn compute_universe_safe(&mut self) -> Result<(), String> {
+        if self.inner.cardinality() > 0 {
+            return Ok(());
+        }
+        self.inner.compute_universe(true, None)
+    }
+
     /// Setup generators and product algebra.
     /// 
     /// This is the core method that creates the generators and product algebra
@@ -451,9 +462,12 @@ impl FreeAlgebra
         } else {
             // Standard construction
             let n = alg.cardinality();
-            let mut s = 1;
+            let mut s: i32 = 1;
             for _ in 0..number_of_gens {
-                s *= n;
+                s = s.checked_mul(n).ok_or_else(|| {
+                    "element limit exceeded: free algebra ambient power exceeds the UACalc integer size limit"
+                        .to_string()
+                })?;
             }
 
             // Create a power algebra with s copies of the base algebra
@@ -497,12 +511,13 @@ impl FreeAlgebra
         
         // Process each vector
         for vec in all_vectors {
+            crate::resource::checkpoint().map_err(|e| e.to_string())?;
             // Get decomposition for current vector
-            let decomp = AlgebraWithGeneratingVector::si_decompose_with_relations(
+            let decomp = AlgebraWithGeneratingVector::si_decompose_with_relations_checked(
                 alg.clone_box(),
                 &vec,
                 relations.cloned()
-            );
+            ).map_err(|e| e.to_string())?;
             
             // Process each component in the decomposition
             for alg_v in decomp {
@@ -913,11 +928,11 @@ impl FreeAlgebra
     /// * `None` - If no such equation exists
     pub fn find_equation_of_a_not_b_with_report(
         a: Box<dyn SmallAlgebra<UniverseItem = i32>>,
-        _b: Box<dyn SmallAlgebra<UniverseItem = i32>>,
+        b: Box<dyn SmallAlgebra<UniverseItem = i32>>,
         b_gens: Vec<i32>,
         report: Option<Arc<dyn ProgressReport>>,
     ) -> Result<Option<Equation>, String> {
-        // Create free algebra over A
+        // Java: new FreeAlgebra(A, bGens.length, false, true, true, null, report)
         let f = Self::new_with_decompose_safe(
             "F".to_string(),
             a,
@@ -929,36 +944,37 @@ impl FreeAlgebra
             report.as_ref().cloned(),
         )?;
 
+        if f.inner.gens.is_empty() {
+            return Err("free algebra has no generators".to_string());
+        }
         println!("gens v length = {}", f.inner.gens[0].universe_size());
         if let Some(ref report) = report {
             report.add_line(&format!("gens v length = {}", f.inner.gens[0].universe_size()));
         }
 
-        // Use the Closer to find a failing equation
         let mut closer = Closer::new_safe(
             Arc::new(f.inner.product_algebra.clone()),
-            f.inner.gens.clone()
+            f.inner.gens.clone(),
         )?;
-        
-        // Set progress report if provided
+
         if let Some(report) = report {
             closer.set_progress_report(Some(report.clone()));
         }
-        
-        // Set image algebra and homomorphism
-        // Note: These methods need to be implemented in the Closer
-        // closer.set_image_algebra(b);
-        // closer.set_homomorphism(b_gens);
-        
-        // Compute closure
-        let _result = closer.sg_close()?;
-        
-        // Get failing equation
-        // Note: This method needs to be implemented in the Closer
-        // let failing_equation = closer.get_failing_equation();
-        
-        // For now, return None as the Closer methods need to be fully implemented
-        Ok(None)
+
+        if let Some(term_map) = f.inner.get_term_map() {
+            let cloned = term_map
+                .iter()
+                .map(|(element, term)| (element.clone(), term.clone_box()))
+                .collect();
+            closer.set_term_map(Some(cloned));
+        } else {
+            closer.setup_term_map();
+        }
+
+        closer.set_image_algebra(Some(Arc::from(b)))?;
+        closer.set_homomorphism_from_gens(b_gens)?;
+        closer.sg_close().map_err(|e| e.to_string())?;
+        Ok(closer.get_failing_equation().cloned())
     }
 
     /// Get a term for the given element.

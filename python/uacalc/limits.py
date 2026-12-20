@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 import numbers
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import ModuleType
 from typing import Any
 
@@ -194,6 +196,21 @@ class Limits:
                 raise restore_err from exc
             raise
         return None
+
+
+@contextmanager
+def call_limits(
+    *,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
+) -> Iterator[None]:
+    """Apply per-call limits, or inherit the current thread limits when omitted."""
+    if timeout is _UNSET and memory_mb is _UNSET and max_size is _UNSET:
+        yield
+        return
+    with limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        yield
 
 
 def limits(

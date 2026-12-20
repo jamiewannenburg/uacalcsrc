@@ -18,6 +18,7 @@ _ALLOWED_PUBLIC_SUBMODULES = frozenset(
         "algebra",
         "constructions",
         "errors",
+        "free",
         "io",
         "limits",
         "malcev",

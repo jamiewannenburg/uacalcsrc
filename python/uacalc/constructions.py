@@ -107,14 +107,15 @@ def _algebra_from_basic(
 ) -> Algebra:
     """Wrap a table-backed BasicAlgebra with user-facing universe labels."""
     u = validate_universe(universe)
-    if int(basic.cardinality()) != len(u):
+    card = int(lib_call(basic.cardinality))
+    if card != len(u):
         raise ValueError(
             f"universe length {len(u)} does not match algebra cardinality "
-            f"{basic.cardinality()}"
+            f"{card}"
         )
     index = label_index_map(u)
     op_map: dict[str, Operation] = {}
-    for lib_op in basic.operations():
+    for lib_op in lib_call(basic.operations):
         if not hasattr(lib_op, "int_value_at"):
             raise TypeError(
                 f"lib operation {lib_op!r} does not support int_value_at; "
@@ -127,7 +128,7 @@ def _algebra_from_basic(
 
     raw_name = name
     if raw_name is None:
-        lib_name = basic.name() if hasattr(basic, "name") else ""
+        lib_name = lib_call(basic.name) if hasattr(basic, "name") else ""
         raw_name = lib_name if lib_name else None
 
     BasicAlgebra = _basic_algebra_type()
@@ -185,7 +186,11 @@ def product(*algebras: Algebra, name: str | None = None) -> Algebra:
     prod_name = _default_product_name(factors, name) or ""
     raw = lib_call(lib.alg.ProductAlgebra, prod_name, aligned)
     basic = lib_call(raw.to_basic_algebra)
-    universe = _horner_tuple_universe(factors, raw.get_element_tuple, raw.cardinality())
+    universe = _horner_tuple_universe(
+        factors,
+        lambda k: lib_call(raw.get_element_tuple, k),
+        lib_call(raw.cardinality),
+    )
     return _algebra_from_basic(basic, universe, name=name if name is not None else (prod_name or None))
 
 
@@ -220,7 +225,11 @@ def power(algebra: Algebra, n: int, name: str | None = None) -> Algebra:
         n,
     )
     basic = lib_call(raw.to_basic_algebra)
-    universe = _horner_tuple_universe((alg,) * n, raw.get_element_tuple, raw.cardinality())
+    universe = _horner_tuple_universe(
+        (alg,) * n,
+        lambda k: lib_call(raw.get_element_tuple, k),
+        lib_call(raw.cardinality),
+    )
     return _algebra_from_basic(basic, universe, name=power_name)
 
 
@@ -375,7 +384,7 @@ def quotient(algebra: Algebra, congruence: Any, *, name: str | None = None) -> A
     quot_name = name if name is not None else (alg.name or "")
     raw = lib_call(lib.alg.QuotientAlgebra, quot_name, alg.small_algebra(), partition)
     basic = lib_call(raw.to_basic_algebra)
-    labels = tuple(alg.universe[int(rep)] for rep in raw.representatives())
+    labels = tuple(alg.universe[int(rep)] for rep in lib_call(raw.representatives))
     return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
 
 
@@ -443,7 +452,7 @@ def subalgebra(
     sub_name = name if name is not None else (alg.name or "")
     raw = lib_call(lib.alg.Subalgebra, sub_name, alg.small_algebra(), indices)
     basic = lib_call(raw.to_basic_algebra)
-    labels = tuple(alg.universe[int(i)] for i in raw.get_subuniverse_array())
+    labels = tuple(alg.universe[int(i)] for i in lib_call(raw.get_subuniverse_array))
     return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
 
 

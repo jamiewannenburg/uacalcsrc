@@ -45,6 +45,8 @@ def _as_term(obj: Any, *, ops: Mapping[str, Any] | None = None) -> Term:
         return obj
     if isinstance(obj, str):
         return Term.parse(obj, ops=ops)
+    if _is_lib_term(obj):
+        return Term._from_lib(obj)
     raise TypeError(f"expected a Term or term string, got {type(obj).__name__}")
 
 
