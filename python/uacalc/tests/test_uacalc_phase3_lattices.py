@@ -76,7 +76,7 @@ class TestSampleAlgebras:
             assert L.cardinality() == view.cardinality()
             assert ua.lat.join(L, L.universe[0], L.universe[0]) == L.universe[0]
             assert ua.lat.is_modular(view) in (True, False)
-            assert ua.lat.is_distributive(view.lat()) == view.is_distributive()
+            assert ua.lat.is_distributive(view.lat()) == ua.lat.is_distributive(view)
 
     @pytest.mark.parametrize("filename", SAMPLE_FILES)
     def test_view_irreducibles_match_lat(
@@ -86,9 +86,9 @@ class TestSampleAlgebras:
         con = A.con()
         universe = con.universe()
         mapped = tuple(universe[i] for i in ua.lat.atoms(con.lat()))
-        assert set(con.atoms()) == set(mapped)
+        assert set(ua.lat.atoms(con)) == set(mapped)
         mapped_c = tuple(universe[i] for i in ua.lat.coatoms(con.lat()))
-        assert set(con.coatoms()) == set(mapped_c)
+        assert set(ua.lat.coatoms(con)) == set(mapped_c)
 
 
 class TestClassicLattices:
@@ -171,8 +171,8 @@ class TestCongruenceView:
         assert con.is_simple() is False
         L = con.lat()
         assert ua.lat.is_distributive(L) is True
-        assert set(con.join_irreducibles()) <= set(con.universe())
-        assert set(con.meet_irreducibles()) <= set(con.universe())
+        assert set(ua.lat.join_irreducibles(con)) <= set(con.universe())
+        assert set(ua.lat.meet_irreducibles(con)) <= set(con.universe())
 
 
 class TestSubalgebraView:
@@ -203,11 +203,11 @@ class TestSubalgebraView:
         A = _load("m3.ua")
         sub = A.sub()
         assert sub.cardinality() == 20
-        assert sub.atoms()
-        assert sub.coatoms()
-        assert sub.join_irreducibles()
-        assert sub.meet_irreducibles()
-        for atom in sub.atoms():
+        assert ua.lat.atoms(sub)
+        assert ua.lat.coatoms(sub)
+        assert ua.lat.join_irreducibles(sub)
+        assert ua.lat.meet_irreducibles(sub)
+        for atom in ua.lat.atoms(sub):
             assert sub.leq(sub.zero(), atom)
             assert atom != sub.zero()
 
@@ -245,7 +245,9 @@ class TestLatticeConstructors:
         A = _load("cyclic3.ua")
         con = A.con()
         assert ua.lat.join(con, con.zero(), con.one()) == con.one()
-        assert ua.lat.atoms(con) == con.atoms()
+        assert set(ua.lat.atoms(con)) == {
+            con.universe()[i] for i in ua.lat.atoms(con.lat())
+        }
         assert A.con() is A.con()
 
     def test_dual_swaps_join_and_meet(self):
@@ -290,3 +292,115 @@ class TestCongruenceType:
     def test_congruence_rejects_overlapping_blocks(self):
         with pytest.raises(ValueError, match="overlap"):
             Congruence([{"a", "b"}, {"b"}])
+
+
+class TestPhase2AndFreeAlgebra:
+    def test_product_con_and_sub(self):
+        A = ua.Algebra([0, 1], {"f": lambda x, y: x}, name="A")
+        B = ua.Algebra([0, 1], {"f": lambda x, y: y}, name="B")
+        P = ua.product(A, B)
+        assert P.con().cardinality() >= 2
+        assert P.sub().cardinality() >= 1
+        assert P.con() is P.con()
+
+    def test_tuple_labeled_product_cg(self):
+        A = ua.Algebra(["a", "b"], {"f": lambda x, y: x}, name="A")
+        B = ua.Algebra([("x",), ("y",)], {"f": lambda x, y: y}, name="B")
+        P = ua.product(A, B)
+        left = ("a", ("x",))
+        right = ("b", ("y",))
+        theta = P.con().cg(left, right)
+        assert theta.related(left, right) or theta == P.con().one()
+        generated = P.sub().sg([left])
+        assert left in generated
+        assert all(label in P.universe for label in generated)
+
+    def test_free_algebra_con_and_sub(self):
+        A = _load("cyclic2.ua")
+        F = ua.free_algebra(A, 1)
+        assert F.con().cardinality() >= 1
+        assert F.sub().cardinality() >= 1
+        F.con().zero()
+        F.sub().one()
+
+
+class TestStrictLabels:
+    def test_int_universe_rejects_bool_generators(self):
+        A = ua.Algebra([0, 1], {"f": lambda x, y: x})
+        with pytest.raises(ValueError, match="not in the universe"):
+            A.con().cg(True, False)
+        with pytest.raises(ValueError, match="not in the universe"):
+            A.sub().sg([True])
+        with pytest.raises(ValueError, match="not in the universe"):
+            A.con().tg(True, False)
+
+    def test_bool_universe_rejects_int_generators(self):
+        A = ua.Algebra([False, True], {"f": lambda x, y: x})
+        with pytest.raises(ValueError, match="not in the universe"):
+            A.con().cg(0, 1)
+        with pytest.raises(ValueError, match="not in the universe"):
+            A.sub().sg([0])
+
+    def test_congruence_equality_is_type_strict(self):
+        assert Congruence([{True}, {False}]) != Congruence([{1}, {0}])
+
+    def test_lattice_join_rejects_bool_on_int_chain(self):
+        chain = ua.lat.from_covers([0, 1, 2], [[1], [2], []])
+        with pytest.raises(ValueError, match="not in the universe"):
+            ua.lat.join(chain, True, 2)
+
+    def test_related_rejects_unknown_labels(self):
+        A = _load("cyclic3.ua")
+        with pytest.raises(ValueError, match="not in the universe"):
+            A.con().zero().related(0, 9)
+
+    def test_tuple_labels_and_trivial_algebra(self):
+        A = ua.Algebra([("a",), ("b",)], {"f": lambda x, y: x})
+        theta = A.con().cg(("a",), ("b",))
+        assert theta.related(("a",), ("b",))
+        one = ua.Algebra([0], {"c": 0})
+        assert one.con().cardinality() == 1
+        assert one.sub().cardinality() >= 1
+        assert ua.lat.congruence_representatives(one) == (0,)
+
+
+class TestMemoryLimitLeaks:
+    def test_sub_lat_memory_limit_after_cardinality(self):
+        A = _load("m4.ua")
+        A.sub().cardinality()
+        with ua.limits(memory_mb=0):
+            with pytest.raises((ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError)):
+                A.sub().lat()
+
+    def test_lat_join_on_sub_memory_limit(self):
+        A = _load("m4.ua")
+        sub = A.sub()
+        with ua.limits(memory_mb=0):
+            try:
+                ua.lat.join(sub, sub.zero(), sub.one())
+            except (ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError):
+                return
+            except BaseException as exc:
+                raise AssertionError(
+                    f"limit failure leaked {type(exc).__name__}: {exc}"
+                ) from exc
+
+    def test_con_commutator_memory_limit_cold(self):
+        A = _load("m4.ua")
+        con = A.con()
+        with ua.limits(memory_mb=0):
+            with pytest.raises((ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError)):
+                con.commutator(con.zero(), con.one())
+
+    def test_con_lat_memory_limit_after_cardinality(self):
+        A = _load("m4.ua")
+        A.con().cardinality()
+        with ua.limits(memory_mb=0):
+            with pytest.raises((ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError)):
+                A.con().lat()
+
+    def test_dual_memory_limit(self):
+        M3 = _load("m3.ua")
+        with ua.limits(memory_mb=0):
+            with pytest.raises((ua.MemoryLimitError, ua.SizeLimitError, ua.TimeLimitError)):
+                ua.lat.dual(M3)

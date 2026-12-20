@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
-from uacalc._bridge import get_lib, lib_call, translate_lib_exception
-from uacalc._universe import label_index_map, require_in_universe
+from uacalc._bridge import get_lib, translate_lib_exception
 from uacalc.algebra import Algebra
+from uacalc.errors import LimitError, MemoryLimitError, SizeLimitError, TimeLimitError
 
 __all__ = [
     "Congruence",
@@ -26,6 +26,7 @@ __all__ = [
     "as_lattice",
     "atoms",
     "coatoms",
+    "congruence_representatives",
     "covers",
     "dual",
     "from_covers",
@@ -57,24 +58,160 @@ def _checkpoint_force() -> None:
     _call(get_lib().checkpoint_force)
 
 
+_LIMIT_PHRASES = (
+    "memory limit",
+    "time limit",
+    "size limit",
+    "element limit",
+    "failed to build congruence lattice universe",
+    "failed to build subalgebra lattice universe",
+)
+
+
+def _limit_error_from_message(msg: str, *, current: Any = None, limit: Any = None) -> LimitError | None:
+    lower = msg.lower()
+    if "memory limit" in lower:
+        return MemoryLimitError(msg, kind="memory", current=current, limit=limit)
+    if "element limit" in lower or "size limit" in lower:
+        return SizeLimitError(msg, kind="element", current=current, limit=limit)
+    if "time limit" in lower:
+        return TimeLimitError(msg, kind="time", current=current, limit=limit)
+    if "failed to build congruence lattice universe" in lower or "failed to build subalgebra lattice universe" in lower:
+        if "memory" in lower:
+            return MemoryLimitError(msg, kind="memory", current=current, limit=limit)
+        if "time" in lower:
+            return TimeLimitError(msg, kind="time", current=current, limit=limit)
+        return SizeLimitError(msg, kind="element", current=current, limit=limit)
+    return None
+
+
+def _translate_phase3_exception(exc: BaseException) -> BaseException:
+    if isinstance(exc, LimitError):
+        return exc
+    translated = translate_lib_exception(exc)
+    if translated is not exc:
+        return translated
+    msg = str(exc)
+    mapped = _limit_error_from_message(
+        msg,
+        current=getattr(exc, "current", None),
+        limit=getattr(exc, "limit", None),
+    )
+    name = type(exc).__name__
+    if name == "PanicException" or name == "ResourceLimitError":
+        if mapped is not None:
+            return mapped
+        lower = msg.lower()
+        if any(phrase in lower for phrase in _LIMIT_PHRASES):
+            return SizeLimitError(msg, kind="element")
+        if name == "PanicException":
+            limit_err = _limit_error_from_active_limits(msg)
+            if limit_err is not None:
+                return limit_err
+    if mapped is not None and (
+        isinstance(exc, (MemoryError, TimeoutError, ValueError))
+        or name in {"OutOfMemoryError", "PanicException", "ResourceLimitError"}
+    ):
+        return mapped
+    return exc
+
+
+def _limit_error_from_active_limits(msg: str) -> LimitError | None:
+    """Map a PanicException to a limit error when a budget is currently set."""
+    lib = get_lib()
+    memory = lib.get_memory_limit()
+    if memory is not None:
+        return MemoryLimitError(msg, kind="memory", limit=memory)
+    elements = lib.get_element_limit()
+    if elements is not None:
+        return SizeLimitError(msg, kind="element", limit=elements)
+    timeout = lib.get_time_limit()
+    if timeout is not None:
+        return TimeLimitError(msg, kind="time", limit=timeout)
+    return None
+
+
 def _call(func, /, *args, **kwargs):
-    """Call a library entry point, translating native and org-shim limit errors."""
+    """Call a library or constructor, translating limit failures for Phase 3."""
     try:
-        return lib_call(func, *args, **kwargs)
-    except MemoryError as exc:
-        if type(exc) is MemoryError:
+        return func(*args, **kwargs)
+    except LimitError:
+        raise
+    except BaseException as exc:
+        if isinstance(exc, (KeyboardInterrupt, SystemExit, GeneratorExit)):
             raise
-        translated = translate_lib_exception(MemoryError(str(exc)))
-        if type(translated) is not MemoryError:
+        translated = _translate_phase3_exception(exc)
+        if translated is not exc:
             raise translated from exc
         raise
-    except TimeoutError as exc:
-        if type(exc) is TimeoutError:
-            raise
-        translated = translate_lib_exception(TimeoutError(str(exc)))
-        if type(translated) is not TimeoutError:
-            raise translated from exc
-        raise
+
+
+def _is_bool_like(value: Any) -> bool:
+    if type(value) is bool:
+        return True
+    module = getattr(type(value), "__module__", "")
+    return type(value).__name__ in {"bool_", "bool8"} and str(module).startswith("numpy")
+
+
+def _label_key(value: Any) -> tuple[Any, Any]:
+    if _is_bool_like(value):
+        return (bool, bool(value))
+    return (type(value), value)
+
+
+def _labels_equal(left: Any, right: Any) -> bool:
+    return _label_key(left) == _label_key(right)
+
+
+def _strict_index_map(universe: Sequence[Any]) -> dict[tuple[Any, Any], int]:
+    return {_label_key(label): i for i, label in enumerate(universe)}
+
+
+def _require_strict_label(value: Any, universe: Sequence[Any], *, what: str) -> int:
+    try:
+        key = _label_key(value)
+        hash(key)
+    except TypeError as exc:
+        raise ValueError(f"{what} must be a hashable universe label") from exc
+    try:
+        return _strict_index_map(universe)[key]
+    except KeyError as exc:
+        raise ValueError(f"{what} {value!r} is not in the universe") from exc
+
+
+def _strict_contains(container: Iterable[Any], item: Any) -> bool:
+    key = _label_key(item)
+    return any(_label_key(value) == key for value in container)
+
+
+def _strict_keyset(values: Iterable[Any]) -> set[tuple[Any, Any]]:
+    return {_label_key(value) for value in values}
+
+
+def _element_key(element: Any) -> Any:
+    if isinstance(element, Congruence):
+        return (
+            "cong",
+            tuple(
+                tuple(sorted((_label_key(x) for x in block), key=repr))
+                for block in element.blocks
+            ),
+        )
+    if isinstance(element, frozenset):
+        return ("set", tuple(sorted((_label_key(x) for x in element), key=repr)))
+    return _label_key(element)
+
+
+def _elements_equal(left: Any, right: Any) -> bool:
+    return _element_key(left) == _element_key(right)
+
+
+def _index_of_element(elements: Sequence[Any], target: Any) -> int:
+    key = _element_key(target)
+    for i, element in enumerate(elements):
+        if _element_key(element) == key:
+            return i
+    raise ValueError(f"{target!r} is not an element of this lattice")
 
 
 # ---------------------------------------------------------------------------
@@ -93,15 +230,16 @@ class Congruence:
 
     def __init__(self, blocks: Iterable[Iterable[Any]]) -> None:
         normalized: list[frozenset[Any]] = []
-        seen: set[Any] = set()
+        seen: set[tuple[Any, Any]] = set()
         for block in blocks:
             frozen = frozenset(block)
             if not frozen:
                 raise ValueError("congruence blocks must be non-empty")
-            overlap = seen.intersection(frozen)
+            keys = _strict_keyset(frozen)
+            overlap = seen.intersection(keys)
             if overlap:
-                raise ValueError(f"congruence blocks overlap at {next(iter(overlap))!r}")
-            seen.update(frozen)
+                raise ValueError(f"congruence blocks overlap at {next(iter(overlap))[1]!r}")
+            seen.update(keys)
             normalized.append(frozen)
         if not normalized:
             raise ValueError("congruence must have at least one block")
@@ -113,9 +251,14 @@ class Congruence:
 
     def related(self, a: Any, b: Any) -> bool:
         """Return whether ``a`` and ``b`` lie in the same block."""
+        labels = [item for block in self._blocks for item in block]
+        if not _strict_contains(labels, a):
+            raise ValueError(f"{a!r} is not in the universe")
+        if not _strict_contains(labels, b):
+            raise ValueError(f"{b!r} is not in the universe")
         for block in self._blocks:
-            if a in block:
-                return b in block
+            if _strict_contains(block, a):
+                return _strict_contains(block, b)
         return False
 
     def __iter__(self) -> Iterator[frozenset[Any]]:
@@ -126,16 +269,16 @@ class Congruence:
 
     def __contains__(self, item: object) -> bool:
         if isinstance(item, frozenset):
-            return item in self._blocks
-        return any(item in block for block in self._blocks)
+            return any(_strict_keyset(item) == _strict_keyset(block) for block in self._blocks)
+        return any(_strict_contains(block, item) for block in self._blocks)
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Congruence):
-            return self._blocks == other._blocks
+            return _element_key(self) == _element_key(other)
         return NotImplemented
 
     def __hash__(self) -> int:
-        return hash(self._blocks)
+        return hash(_element_key(self))
 
     def __repr__(self) -> str:
         inner = "|".join(
@@ -239,34 +382,17 @@ class _LatticeView:
             wrapped = self._coerce_element(item)
         except (TypeError, ValueError):
             return False
-        return wrapped in self.universe()
+        return any(_elements_equal(wrapped, element) for element in self.universe())
 
     def join(self, a: Any, b: Any) -> Any:
-        return self._from_lat_label(join(self.lat(), self._lat_label(a), self._lat_label(b)))
+        return self._element_join(self._coerce_element(a), self._coerce_element(b))
 
     def meet(self, a: Any, b: Any) -> Any:
-        return self._from_lat_label(meet(self.lat(), self._lat_label(a), self._lat_label(b)))
+        return self._element_meet(self._coerce_element(a), self._coerce_element(b))
 
     def leq(self, a: Any, b: Any) -> bool:
-        return leq(self.lat(), self._lat_label(a), self._lat_label(b))
-
-    def join_irreducibles(self) -> tuple[Any, ...]:
-        return self._map_lat_labels(join_irreducibles(self.lat()))
-
-    def meet_irreducibles(self) -> tuple[Any, ...]:
-        return self._map_lat_labels(meet_irreducibles(self.lat()))
-
-    def atoms(self) -> tuple[Any, ...]:
-        return self._map_lat_labels(atoms(self.lat()))
-
-    def coatoms(self) -> tuple[Any, ...]:
-        return self._map_lat_labels(coatoms(self.lat()))
-
-    def is_distributive(self) -> bool:
-        return is_distributive(self.lat())
-
-    def is_modular(self) -> bool:
-        return is_modular(self.lat())
+        left = self._coerce_element(a)
+        return _elements_equal(self.meet(left, b), left)
 
     def lat(self) -> Algebra:
         """Return a plain lattice algebra with integer labels ``0 .. n-1``."""
@@ -283,16 +409,13 @@ class _LatticeView:
     def _lat_label(self, element: Any) -> int:
         wrapped = self._coerce_element(element)
         elements = self._lat_elements if self._lat_elements is not None else self.universe()
-        try:
-            return elements.index(wrapped)
-        except ValueError as exc:
-            raise ValueError(f"{wrapped!r} is not an element of this lattice") from exc
+        return _index_of_element(elements, wrapped)
 
     def _from_lat_label(self, label: Any) -> Any:
         self.lat()
         assert self._lat_elements is not None
-        index = require_in_universe(
-            label, index=label_index_map(self.lat().universe), what="lattice element"
+        index = _require_strict_label(
+            label, self.lat().universe, what="lattice element"
         )
         return self._lat_elements[index]
 
@@ -363,7 +486,7 @@ class ConLattice(_LatticeView):
         return bool(_call(self._lib_lattice().centralizes, rel_s, rel_t, part))
 
     def is_congruence_distributive(self) -> bool:
-        return self.is_distributive()
+        return is_distributive(self)
 
     def is_simple(self) -> bool:
         """Return whether the algebra is simple (``|Con(A)| = 2``)."""
@@ -371,7 +494,7 @@ class ConLattice(_LatticeView):
 
     def is_subdirectly_irreducible(self) -> bool:
         """Return whether ``Con(A)`` has a unique atom (a monolith)."""
-        return len(self.atoms()) == 1
+        return len(atoms(self)) == 1
 
     def _wrap_lib_element(self, elem: Any) -> Congruence:
         return _congruence_from_partition(self._algebra.universe, elem)
@@ -458,8 +581,10 @@ def join(lattice: Any, a: Any, b: Any) -> Any:
     if view is not None:
         return view.join(a, b)
     lat_alg = as_lattice(lattice)
+    ia = _require_strict_label(a, lat_alg.universe, what="lattice element")
+    ib = _require_strict_label(b, lat_alg.universe, what="lattice element")
     join_op, _meet_op = _lattice_ops(lat_alg)
-    return join_op(a, b)
+    return join_op(lat_alg.universe[ia], lat_alg.universe[ib])
 
 
 def meet(lattice: Any, a: Any, b: Any) -> Any:
@@ -468,8 +593,10 @@ def meet(lattice: Any, a: Any, b: Any) -> Any:
     if view is not None:
         return view.meet(a, b)
     lat_alg = as_lattice(lattice)
+    ia = _require_strict_label(a, lat_alg.universe, what="lattice element")
+    ib = _require_strict_label(b, lat_alg.universe, what="lattice element")
     _join_op, meet_op = _lattice_ops(lat_alg)
-    return meet_op(a, b)
+    return meet_op(lat_alg.universe[ia], lat_alg.universe[ib])
 
 
 def leq(lattice: Any, a: Any, b: Any) -> bool:
@@ -484,7 +611,7 @@ def join_irreducibles(lattice: Any) -> tuple[Any, ...]:
     """Join-irreducible elements (excluding the bottom)."""
     view = _view(lattice)
     if view is not None:
-        return view.join_irreducibles()
+        return tuple(view._from_lat_label(x) for x in join_irreducibles(view.lat()))
     lat_alg = as_lattice(lattice)
     _checkpoint_force()
     elems = lat_alg.universe
@@ -510,7 +637,7 @@ def meet_irreducibles(lattice: Any) -> tuple[Any, ...]:
     """Meet-irreducible elements (excluding the top)."""
     view = _view(lattice)
     if view is not None:
-        return view.meet_irreducibles()
+        return tuple(view._from_lat_label(x) for x in meet_irreducibles(view.lat()))
     lat_alg = as_lattice(lattice)
     _checkpoint_force()
     elems = lat_alg.universe
@@ -536,7 +663,7 @@ def atoms(lattice: Any) -> tuple[Any, ...]:
     """Atoms: elements that cover the bottom."""
     view = _view(lattice)
     if view is not None:
-        return view.atoms()
+        return tuple(view._from_lat_label(x) for x in atoms(view.lat()))
     lat_alg = as_lattice(lattice)
     bot = _bottom(lat_alg)
     return tuple(x for x in lat_alg.universe if _covers(lat_alg, bot, x))
@@ -546,7 +673,7 @@ def coatoms(lattice: Any) -> tuple[Any, ...]:
     """Coatoms: elements covered by the top."""
     view = _view(lattice)
     if view is not None:
-        return view.coatoms()
+        return tuple(view._from_lat_label(x) for x in coatoms(view.lat()))
     lat_alg = as_lattice(lattice)
     top = _top(lat_alg)
     return tuple(x for x in lat_alg.universe if _covers(lat_alg, x, top))
@@ -682,7 +809,8 @@ def dual(lattice: Any) -> Algebra:
     universe = lat_alg.universe
     name = lat_alg.name
     dual_name = f"{name}^d" if name else None
-    return Algebra(
+    return _call(
+        Algebra,
         universe,
         {
             "join": _binary_table(universe, meet_op),
@@ -690,6 +818,28 @@ def dual(lattice: Any) -> Algebra:
         },
         name=dual_name,
     )
+
+
+def congruence_representatives(
+    algebra: Algebra,
+    congruence: Any | None = None,
+) -> tuple[Any, ...]:
+    """Return one representative label from each block of a congruence.
+
+    If ``congruence`` is omitted, the zero congruence of ``algebra`` is used,
+    so the result is the algebra universe in block order.
+    """
+    if not isinstance(algebra, Algebra):
+        raise TypeError("congruence_representatives requires a uacalc.Algebra")
+    con = algebra.con()
+    theta = con.zero() if congruence is None else con._coerce_element(congruence)
+    reps: list[Any] = []
+    for block in theta.blocks:
+        for label in algebra.universe:
+            if _strict_contains(block, label):
+                reps.append(label)
+                break
+    return tuple(reps)
 
 
 def from_covers(
@@ -700,8 +850,7 @@ def from_covers(
 ) -> Algebra:
     """Build a lattice algebra from a universe and upper covering relation."""
     labels = tuple(universe)
-    index = label_index_map(labels)
-    covers_by_index = _normalize_upper_covers(labels, index, upper_covers)
+    covers_by_index = _normalize_upper_covers(labels, upper_covers)
     lib = get_lib()
     ordered = _call(
         lib.lat.OrderedSet,
@@ -746,7 +895,7 @@ def _block_sort_key(block: frozenset[Any]) -> tuple[Any, ...]:
 
 
 def _label_index(algebra: Algebra, label: Any, *, what: str) -> int:
-    return require_in_universe(label, index=label_index_map(algebra.universe), what=what)
+    return _require_strict_label(label, algebra.universe, what=what)
 
 
 def _congruence_from_partition(universe: Sequence[Any], partition: Any) -> Congruence:
@@ -775,13 +924,15 @@ def _coerce_congruence(universe: Sequence[Any], item: object) -> Congruence:
         cong = Congruence(item)  # type: ignore[arg-type]
     else:
         raise TypeError("expected a Congruence or an iterable of blocks")
-    labels = set(universe)
+    universe_keys = _strict_keyset(universe)
+    covered: set[tuple[Any, Any]] = set()
     for block in cong.blocks:
-        missing = [x for x in block if x not in labels]
-        if missing:
-            raise ValueError(f"congruence label {missing[0]!r} is not in the universe")
-    covered = set().union(*cong.blocks) if cong.blocks else set()
-    if covered != labels:
+        for label in block:
+            key = _label_key(label)
+            if key not in universe_keys:
+                raise ValueError(f"congruence label {label!r} is not in the universe")
+            covered.add(key)
+    if covered != universe_keys:
         raise ValueError("congruence blocks must partition the algebra universe")
     return cong
 
@@ -790,9 +941,8 @@ def _coerce_subuniverse(universe: Sequence[Any], item: object) -> frozenset[Any]
     if isinstance(item, (str, bytes)) or not isinstance(item, Iterable):
         raise TypeError("expected a subuniverse as a set of labels")
     labels = frozenset(item)
-    index = label_index_map(universe)
     for label in labels:
-        require_in_universe(label, index=index, what="subuniverse element")
+        _require_strict_label(label, universe, what="subuniverse element")
     return labels
 
 
@@ -804,13 +954,12 @@ def _as_lib_partition(algebra: Algebra, item: Any) -> Any:
 def _as_lib_relation(algebra: Algebra, item: Any) -> Any:
     lib = get_lib()
     n = len(algebra.universe)
-    index = label_index_map(algebra.universe)
     relation = lib.alg.BasicBinaryRelation(n)
     if isinstance(item, Tolerance):
         pairs = item.pairs
         for a, b in pairs:
-            i = require_in_universe(a, index=index, what="relation element")
-            j = require_in_universe(b, index=index, what="relation element")
+            i = _require_strict_label(a, algebra.universe, what="relation element")
+            j = _require_strict_label(b, algebra.universe, what="relation element")
             relation.add(i, j)
         return relation
     partition = _as_lib_partition(algebra, item)
@@ -818,12 +967,13 @@ def _as_lib_relation(algebra: Algebra, item: Any) -> Any:
 
 
 def _partition_from_congruence(universe: Sequence[Any], cong: Congruence) -> Any:
-    index = label_index_map(universe)
     n = len(universe)
     array = [0] * n
     seen = 0
     for block in cong.blocks:
-        idxs = sorted(require_in_universe(x, index=index, what="congruence label") for x in block)
+        idxs = sorted(
+            _require_strict_label(x, universe, what="congruence label") for x in block
+        )
         if not idxs:
             raise ValueError("congruence blocks must be non-empty")
         root = idxs[0]
@@ -873,18 +1023,21 @@ def _top(lattice: Algebra) -> Any:
 
 
 def _covers(lattice: Algebra, lower: Any, upper: Any) -> bool:
-    if lower == upper or not leq(lattice, lower, upper):
+    if _labels_equal(lower, upper) or not leq(lattice, lower, upper):
         return False
     for x in lattice.universe:
-        if x != lower and x != upper and leq(lattice, lower, x) and leq(lattice, x, upper):
+        if (
+            not _labels_equal(x, lower)
+            and not _labels_equal(x, upper)
+            and leq(lattice, lower, x)
+            and leq(lattice, x, upper)
+        ):
             return False
     return True
 
 
 def _require_element(lattice: Algebra, element: Any) -> None:
-    require_in_universe(
-        element, index=label_index_map(lattice.universe), what="lattice element"
-    )
+    _require_strict_label(element, lattice.universe, what="lattice element")
 
 
 def _binary_table(universe: Sequence[Any], op: Any) -> list[list[Any]]:
@@ -908,12 +1061,14 @@ def _lattice_algebra_from_view(view: _LatticeView, labels: tuple[int, ...]) -> A
         for j, right in enumerate(elements):
             joined = _lib_or_view_op(view, join_fn, raw_elems, i, j, left, right, join=True)
             met = _lib_or_view_op(view, meet_fn, raw_elems, i, j, left, right, join=False)
-            join_row.append(elements.index(joined))
-            meet_row.append(elements.index(met))
+            join_row.append(_index_of_element(elements, joined))
+            meet_row.append(_index_of_element(elements, met))
         join_tbl.append(join_row)
         meet_tbl.append(meet_row)
         _checkpoint()
-    return Algebra(labels, {"join": join_tbl, "meet": meet_tbl}, name=_view_lattice_name(view))
+    return _call(
+        Algebra, labels, {"join": join_tbl, "meet": meet_tbl}, name=_view_lattice_name(view)
+    )
 
 
 def _lib_join_meet(view: _LatticeView, lib_lat: Any) -> tuple[Any, Any]:
@@ -937,7 +1092,7 @@ def _lib_or_view_op(
         raw = _call(func, raw_elems[i], raw_elems[j])
         if raw is not None:
             wrapped = view._wrap_lib_element(raw)
-            if wrapped in view.universe():
+            if any(_elements_equal(wrapped, element) for element in view.universe()):
                 return wrapped
     if join:
         return view._element_join(left, right)
@@ -990,23 +1145,20 @@ def _algebra_from_basic_lattice(
     join_tbl = [[labels[join_op(i, j)] for j in range(n)] for i in range(n)]
     meet_tbl = [[labels[meet_op(i, j)] for j in range(n)] for i in range(n)]
     lat_name = name if name is not None else (indexed.name or None)
-    return Algebra(labels, {"join": join_tbl, "meet": meet_tbl}, name=lat_name)
+    return _call(Algebra, labels, {"join": join_tbl, "meet": meet_tbl}, name=lat_name)
 
 
 def _normalize_upper_covers(
     labels: tuple[Any, ...],
-    index: dict[Any, int],
     upper_covers: Mapping[Any, Iterable[Any]] | Sequence[Iterable[Any]],
 ) -> list[list[int]]:
     if isinstance(upper_covers, Mapping):
+        keyed = {_label_key(key): value for key, value in upper_covers.items()}
         result: list[list[int]] = []
         for label in labels:
-            raw = upper_covers.get(label, ())
+            raw = keyed.get(_label_key(label), ())
             result.append(
-                [
-                    require_in_universe(c, index=index, what="upper cover")
-                    for c in raw
-                ]
+                [_require_strict_label(c, labels, what="upper cover") for c in raw]
             )
         return result
     if len(upper_covers) != len(labels):
@@ -1014,7 +1166,7 @@ def _normalize_upper_covers(
     result = []
     for raw in upper_covers:
         result.append(
-            [require_in_universe(c, index=index, what="upper cover") for c in raw]
+            [_require_strict_label(c, labels, what="upper cover") for c in raw]
         )
     return result
 
@@ -1029,26 +1181,29 @@ def _looks_like_pairs(relation: Any) -> bool:
 
 
 def _meet_congruences(left: Congruence, right: Congruence) -> Congruence:
-    blocks = [
-        block_a & block_b
-        for block_a in left.blocks
-        for block_b in right.blocks
-        if block_a & block_b
-    ]
+    blocks = []
+    for block_a in left.blocks:
+        keys_a = _strict_keyset(block_a)
+        for block_b in right.blocks:
+            keys_b = _strict_keyset(block_b)
+            shared = keys_a.intersection(keys_b)
+            if shared:
+                blocks.append(frozenset(x for x in block_a if _label_key(x) in shared))
     return Congruence(blocks)
 
 
 def _join_congruences(left: Congruence, right: Congruence) -> Congruence:
-    parent: dict[Any, Any] = {}
+    parent: dict[tuple[Any, Any], tuple[Any, Any]] = {}
+    originals: dict[tuple[Any, Any], Any] = {}
 
-    def find(item: Any) -> Any:
+    def find(item: tuple[Any, Any]) -> tuple[Any, Any]:
         parent.setdefault(item, item)
         while parent[item] != item:
             parent[item] = parent[parent[item]]
             item = parent[item]
         return item
 
-    def union(a: Any, b: Any) -> None:
+    def union(a: tuple[Any, Any], b: tuple[Any, Any]) -> None:
         ra, rb = find(a), find(b)
         if ra != rb:
             parent[rb] = ra
@@ -1058,12 +1213,15 @@ def _join_congruences(left: Congruence, right: Congruence) -> Congruence:
         for block in cong.blocks:
             items = list(block)
             labels.extend(items)
-            root = items[0]
-            for item in items[1:]:
-                union(root, item)
-    grouped: dict[Any, set[Any]] = {}
+            root = _label_key(items[0])
+            originals[root] = items[0]
+            for item in items:
+                key = _label_key(item)
+                originals[key] = item
+                union(root, key)
+    grouped: dict[tuple[Any, Any], set[Any]] = {}
     for item in labels:
-        grouped.setdefault(find(item), set()).add(item)
+        grouped.setdefault(find(_label_key(item)), set()).add(item)
     return Congruence(grouped.values())
 
 
@@ -1071,19 +1229,23 @@ def _covers_from_leq_pairs(
     labels: tuple[Any, ...],
     pairs: Sequence[tuple[Any, Any]],
 ) -> dict[Any, list[Any]]:
-    index = label_index_map(labels)
-    leq_set: set[tuple[Any, Any]] = {(x, x) for x in labels}
+    leq_set: set[tuple[tuple[Any, Any], tuple[Any, Any]]] = {
+        (_label_key(x), _label_key(x)) for x in labels
+    }
     for a, b in pairs:
-        require_in_universe(a, index=index, what="poset element")
-        require_in_universe(b, index=index, what="poset element")
-        leq_set.add((a, b))
+        _require_strict_label(a, labels, what="poset element")
+        _require_strict_label(b, labels, what="poset element")
+        leq_set.add((_label_key(a), _label_key(b)))
     covers_map: dict[Any, list[Any]] = {x: [] for x in labels}
     for a in labels:
         for b in labels:
-            if a == b or (a, b) not in leq_set:
+            if _labels_equal(a, b) or (_label_key(a), _label_key(b)) not in leq_set:
                 continue
             if any(
-                x != a and x != b and (a, x) in leq_set and (x, b) in leq_set
+                not _labels_equal(x, a)
+                and not _labels_equal(x, b)
+                and (_label_key(a), _label_key(x)) in leq_set
+                and (_label_key(x), _label_key(b)) in leq_set
                 for x in labels
             ):
                 continue
