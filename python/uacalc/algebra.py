@@ -36,34 +36,66 @@ def _freeze_label(value: Any) -> Any:
     return value
 
 
+def _lib_factor_algebras(raw: Any) -> list[Any] | None:
+    """Return product/power factor algebras when the lib object exposes them."""
+    if hasattr(raw, "factors"):
+        factors = raw.factors()
+        if factors:
+            return list(factors)
+    if hasattr(raw, "get_root") and hasattr(raw, "get_power"):
+        root = raw.get_root()
+        power = int(raw.get_power())
+        if power > 0:
+            return [root] * power
+    return None
+
+
 def _lib_universe_labels(raw: Any) -> tuple[Any, ...]:
-    """Best-effort universe labels from a ``uacalc_lib`` algebra object."""
+    """Universe labels from a ``uacalc_lib`` algebra object.
+
+    Product and power elements are Horner index tuples; those indices are
+    mapped through the factor universes so custom and nested labels survive.
+    Quotient representatives are parent indices and are mapped through the
+    super-algebra universe.
+    """
+    factors = _lib_factor_algebras(raw)
+    if (
+        factors is not None
+        and hasattr(raw, "get_element_tuple")
+        and hasattr(raw, "cardinality")
+    ):
+        factor_universes = [_lib_universe_labels(factor) for factor in factors]
+        labels: list[Any] = []
+        for k in range(int(raw.cardinality())):
+            idxs = raw.get_element_tuple(k)
+            labels.append(
+                tuple(
+                    factor_universes[i][int(idxs[i])]
+                    for i in range(len(factor_universes))
+                )
+            )
+        return tuple(labels)
+
     if hasattr(raw, "get_universe"):
-        try:
-            raw_u = raw.get_universe()
-        except Exception:
-            raw_u = None
+        raw_u = raw.get_universe()
         if raw_u is not None:
             return tuple(_freeze_label(item) for item in raw_u)
-    if hasattr(raw, "get_element_tuple") and hasattr(raw, "cardinality"):
-        n = int(raw.cardinality())
-        return tuple(tuple(raw.get_element_tuple(i)) for i in range(n))
-    if hasattr(raw, "representatives") and not hasattr(raw, "get_universe"):
-        try:
-            reps = raw.representatives()
-        except Exception:
-            reps = None
-        if reps is not None:
-            return tuple(_freeze_label(item) for item in reps)
+
+    if (
+        hasattr(raw, "representatives")
+        and hasattr(raw, "super_algebra")
+        and not hasattr(raw, "get_universe")
+    ):
+        super_labels = _lib_universe_labels(raw.super_algebra())
+        return tuple(super_labels[int(rep)] for rep in raw.representatives())
+
     if hasattr(raw, "get_universe_list"):
         listed = raw.get_universe_list()
         if listed is not None:
             return tuple(_freeze_label(item) for item in listed)
     n = int(raw.cardinality())
     if hasattr(raw, "get_element"):
-        labels = []
-        for i in range(n):
-            labels.append(_freeze_label(raw.get_element(i)))
+        labels = [_freeze_label(raw.get_element(i)) for i in range(n)]
         try:
             return validate_universe(labels)
         except (TypeError, ValueError):

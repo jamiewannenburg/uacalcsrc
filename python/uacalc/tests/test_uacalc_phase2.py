@@ -245,6 +245,10 @@ class TestQuotient:
         Q = ua.quotient(_c3(), {0: "a", 1: "a", 2: "a"})
         assert Q.cardinality() == 1
 
+    def test_unhashable_block_id_rejected(self):
+        with pytest.raises(TypeError, match="hashable"):
+            ua.quotient(_c3(), {0: [0], 1: [0], 2: [0]})
+
     def test_custom_labels(self):
         A = ua.Algebra(["z", "a", "m"], {"id": lambda x: x}, name="L")
         Q = ua.quotient(A, [["z", "a"], ["m"]])
@@ -343,6 +347,12 @@ class TestReduct:
         with pytest.raises(KeyError, match="no operation"):
             ua.reduct(_c3(), ["missing"])
 
+    def test_rejects_operation_from_another_algebra(self):
+        A = _projections()
+        B = ua.Algebra([0, 1], {"p1": lambda x, y: y, "p2": lambda x, y: x})
+        with pytest.raises(ValueError, match="does not belong"):
+            ua.reduct(A, B.op("p1"))
+
     def test_empty_reduct(self):
         R = ua.reduct(_c3(), [])
         assert R.operations == {}
@@ -407,6 +417,61 @@ class TestFromLibAndEquality:
         wrapped = ua.Algebra.from_uacalc_lib(raw)
         assert all(isinstance(x, tuple) for x in wrapped.universe)
         hash(wrapped.universe[0])
+
+    def test_from_labeled_product_lib_keeps_factor_labels(self):
+        import uacalc_lib
+
+        A = ua.Algebra(["a", "b"], {"f": lambda x, y: x}, name="A")
+        B = ua.Algebra(["x", "y", "z"], {"f": lambda x, y: y}, name="B")
+        raw = uacalc_lib.alg.ProductAlgebra(
+            "P", [A.small_algebra(), B.small_algebra()]
+        )
+        wrapped = ua.Algebra.from_uacalc_lib(raw)
+        assert wrapped.universe == (
+            ("a", "x"),
+            ("b", "x"),
+            ("a", "y"),
+            ("b", "y"),
+            ("a", "z"),
+            ("b", "z"),
+        )
+        assert wrapped.eval("f", ("a", "x"), ("b", "z")) == ("a", "z")
+
+    def test_from_labeled_power_lib_keeps_root_labels(self):
+        import uacalc_lib
+
+        A = ua.Algebra(["a", "b"], {"f": lambda x, y: x}, name="A")
+        raw = uacalc_lib.alg.PowerAlgebra(A.small_algebra(), 2)
+        wrapped = ua.Algebra.from_uacalc_lib(raw)
+        assert wrapped.universe == (
+            ("a", "a"),
+            ("b", "a"),
+            ("a", "b"),
+            ("b", "b"),
+        )
+        assert wrapped.eval("f", ("a", "b"), ("b", "a")) == ("a", "b")
+
+    def test_from_nested_product_lib_keeps_nested_tuples(self):
+        import uacalc_lib
+
+        inner = ua.product(_c2(), _c3())
+        raw = uacalc_lib.alg.ProductAlgebra(
+            "N", [inner.small_algebra(), _c2().small_algebra()]
+        )
+        wrapped = ua.Algebra.from_uacalc_lib(raw)
+        assert wrapped.universe[0] == ((0, 0), 0)
+        assert wrapped.universe[1] == ((1, 0), 0)
+        assert wrapped.eval("+", ((1, 2), 1), ((1, 2), 1)) == ((0, 1), 0)
+
+    def test_from_labeled_quotient_lib_keeps_parent_labels(self):
+        import uacalc_lib
+
+        A = ua.Algebra(["z", "a", "m"], {"id": lambda x: x}, name="L")
+        part = uacalc_lib.alg.Partition([-2, 0, -1])
+        raw = uacalc_lib.alg.QuotientAlgebra("Q", A.small_algebra(), part)
+        wrapped = ua.Algebra.from_uacalc_lib(raw)
+        assert wrapped.universe == ("z", "m")
+        assert wrapped.eval("id", "m") == "m"
 
     def test_identity_equality(self):
         A = _c3()

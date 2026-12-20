@@ -22,7 +22,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from uacalc._bridge import get_lib, lib_call
-from uacalc._universe import label_index_map, require_in_universe, validate_universe
+from uacalc._universe import (
+    label_index_map,
+    require_in_universe,
+    universes_equal,
+    validate_universe,
+)
 from uacalc.algebra import Algebra
 from uacalc.errors import SizeLimitError
 from uacalc.operation import Operation
@@ -321,6 +326,12 @@ def _partition_from_congruence(algebra: Algebra, congruence: Any) -> Any:
             raise ValueError("congruence mapping must assign a block id to every element")
         for label, block_id in congruence.items():
             idx = require_in_universe(label, index=index, what="congruence label")
+            try:
+                hash(block_id)
+            except TypeError as exc:
+                raise TypeError(
+                    f"congruence block id must be hashable, got {type(block_id).__name__}"
+                ) from exc
             buckets.setdefault(block_id, []).append(idx)
         return _partition_from_blocks(list(buckets.values()), size)
 
@@ -436,10 +447,33 @@ def subalgebra(
     return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
 
 
-def _operation_names(ops: Any) -> list[str]:
+def _operation_belongs_to(algebra: Algebra, op: Operation) -> bool:
+    if op.name not in algebra.operations:
+        return False
+    expected = algebra.op(op.name)
+    if op is expected:
+        return True
+    if op.arity != expected.arity or not universes_equal(op.universe, algebra.universe):
+        return False
+    from uacalc._horner import horner_argument_indices
+
+    for idxs in horner_argument_indices(len(algebra.universe), op.arity):
+        args = tuple(algebra.universe[i] for i in idxs)
+        if op(*args) != expected(*args):
+            return False
+    return True
+
+
+def _operation_names(algebra: Algebra, ops: Any) -> list[str]:
     if isinstance(ops, str):
         return [ops]
     if isinstance(ops, Operation):
+        if ops.name not in algebra.operations:
+            raise KeyError(f"no operation named {ops.name!r}")
+        if not _operation_belongs_to(algebra, ops):
+            raise ValueError(
+                f"operation {ops.name!r} does not belong to this algebra"
+            )
         return [ops.name]
     if isinstance(ops, (bytes,)) or not isinstance(ops, Iterable):
         raise TypeError("ops must be an operation name or an iterable of names")
@@ -447,6 +481,12 @@ def _operation_names(ops: Any) -> list[str]:
     seen: set[str] = set()
     for item in ops:
         if isinstance(item, Operation):
+            if item.name not in algebra.operations:
+                raise KeyError(f"no operation named {item.name!r}")
+            if not _operation_belongs_to(algebra, item):
+                raise ValueError(
+                    f"operation {item.name!r} does not belong to this algebra"
+                )
             op_name = item.name
         else:
             op_name = str(item)
@@ -464,7 +504,7 @@ def reduct(algebra: Algebra, ops: Any, *, name: str | None = None) -> Algebra:
     to the later term layer. The universe is unchanged.
     """
     alg = _require_algebra(algebra)
-    names = _operation_names(ops)
+    names = _operation_names(alg, ops)
     selected: list[Operation] = []
     for op_name in names:
         selected.append(alg.op(op_name))

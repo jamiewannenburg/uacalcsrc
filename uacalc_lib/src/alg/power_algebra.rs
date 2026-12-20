@@ -11,12 +11,14 @@ use crate::alg::convert::{algebra_type_java_name, ops_to_basic_algebra, operatio
 use crate::alg::{PyBasicAlgebra, PySubalgebraLattice};
 use crate::alg::conlat::congruence_lattice::PyCongruenceLattice;
 use crate::alg::op::similarity_type::PySimilarityType;
+use crate::alg::universe_map::PyUniverseMap;
 
 /// Python wrapper for PowerAlgebra
 #[pyclass(skip_from_py_object)]
 pub struct PyPowerAlgebra {
     inner: uacalc::alg::PowerAlgebra,
     root: uacalc::alg::BasicAlgebra<i32>,
+    root_map: Option<PyUniverseMap>,
 }
 
 #[pymethods]
@@ -34,7 +36,11 @@ impl PyPowerAlgebra {
         let rust_root = Box::new(root.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
 
         match uacalc::alg::PowerAlgebra::new_safe(rust_root, power) {
-            Ok(inner) => Ok(PyPowerAlgebra { inner, root: root.inner.clone() }),
+            Ok(inner) => Ok(PyPowerAlgebra {
+                inner,
+                root: root.inner.clone(),
+                root_map: root.element_map().cloned(),
+            }),
             Err(e) => Err(PyValueError::new_err(e)),
         }
     }
@@ -53,13 +59,17 @@ impl PyPowerAlgebra {
         let rust_root = Box::new(root.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
 
         match uacalc::alg::PowerAlgebra::new_with_name_safe(name, rust_root, power) {
-            Ok(inner) => Ok(PyPowerAlgebra { inner, root: root.inner.clone() }),
+            Ok(inner) => Ok(PyPowerAlgebra {
+                inner,
+                root: root.inner.clone(),
+                root_map: root.element_map().cloned(),
+            }),
             Err(e) => Err(PyValueError::new_err(e)),
         }
     }
 
     fn get_root(&self) -> PyBasicAlgebra {
-        PyBasicAlgebra::from_inner(self.root.clone())
+        PyBasicAlgebra::from_inner_with_optional_map(self.root.clone(), self.root_map.clone())
     }
 
     fn parent(&self) -> PyBasicAlgebra {
@@ -433,7 +443,11 @@ impl PyPowerAlgebra {
             (0..card).collect(),
             root.operations(),
         );
-        PyPowerAlgebra { inner, root: reconstructed }
+        PyPowerAlgebra {
+            inner,
+            root: reconstructed,
+            root_map: None,
+        }
     }
 
     pub(crate) fn clone_inner(&self) -> uacalc::alg::PowerAlgebra {
