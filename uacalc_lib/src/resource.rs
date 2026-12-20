@@ -26,14 +26,20 @@ fn resource_limit_py(
     py: Python<'_>,
     kind: &'static str,
     message: String,
-    current: u64,
-    limit: u64,
+    current: Option<u64>,
+    limit: Option<u64>,
 ) -> PyErr {
     let py_err = ResourceLimitError::new_err(message);
     if let Ok(obj) = py_err.value(py).cast::<PyAny>() {
         let _ = obj.setattr("limit_kind", kind);
-        let _ = obj.setattr("current", current);
-        let _ = obj.setattr("limit", limit);
+        let _ = match current {
+            Some(v) => obj.setattr("current", v),
+            None => obj.setattr("current", py.None()),
+        };
+        let _ = match limit {
+            Some(v) => obj.setattr("limit", v),
+            None => obj.setattr("limit", py.None()),
+        };
     }
     py_err
 }
@@ -42,9 +48,9 @@ fn resource_limit_py(
 /// Map Rust limit errors surfaced as strings (legacy call sites) to Python exceptions.
 pub fn limit_string_to_py(msg: &str, py: Python<'_>) -> PyErr {
     if msg.contains("memory limit") {
-        PyMemoryError::new_err(msg.to_string())
+        resource_limit_py(py, "memory", msg.to_string(), None, None)
     } else if msg.contains("element limit") {
-        PyMemoryError::new_err(msg.to_string())
+        resource_limit_py(py, "element", msg.to_string(), None, None)
     } else if msg.contains("computation interrupted") {
         ua_to_py(UaError::Interrupted, py)
     } else if msg.contains("time limit") {
@@ -56,9 +62,11 @@ pub fn limit_string_to_py(msg: &str, py: Python<'_>) -> PyErr {
 
 pub fn ua_to_py(err: UaError, py: Python<'_>) -> PyErr {
     match err {
-        UaError::Memory { used, limit } => resource_limit_py(py, "memory", err.to_string(), used, limit),
+        UaError::Memory { used, limit } => {
+            resource_limit_py(py, "memory", err.to_string(), Some(used), Some(limit))
+        }
         UaError::ElementLimit { count, limit } => {
-            resource_limit_py(py, "element", err.to_string(), count, limit)
+            resource_limit_py(py, "element", err.to_string(), Some(count), Some(limit))
         }
         UaError::Interrupted => PyKeyboardInterrupt::new_err("computation interrupted"),
         UaError::TimeLimit => PyTimeoutError::new_err("time limit exceeded"),
@@ -66,6 +74,7 @@ pub fn ua_to_py(err: UaError, py: Python<'_>) -> PyErr {
     }
 }
 
+/// Set the per-thread cooperative memory budget (bytes). Limits are thread-local.
 #[pyfunction]
 #[pyo3(signature = (limit=None))]
 fn set_memory_limit(limit: Option<u64>) -> PyResult<()> {
@@ -74,12 +83,13 @@ fn set_memory_limit(limit: Option<u64>) -> PyResult<()> {
     Ok(())
 }
 
-/// Current thread memory budget in bytes, or ``None`` when unset.
+/// Active per-thread memory budget in bytes, or ``None`` when unset (thread-local).
 #[pyfunction]
 fn get_memory_limit() -> Option<u64> {
     resource::memory_limit()
 }
 
+/// Set the per-thread element-count budget. Limits are thread-local.
 #[pyfunction]
 #[pyo3(signature = (limit=None))]
 fn set_element_limit(limit: Option<u64>) -> PyResult<()> {
@@ -88,12 +98,14 @@ fn set_element_limit(limit: Option<u64>) -> PyResult<()> {
     Ok(())
 }
 
-/// Current thread element-count budget, or ``None`` when unset.
+/// Active per-thread element-count budget, or ``None`` when unset (thread-local).
 #[pyfunction]
 fn get_element_limit() -> Option<u64> {
     resource::element_limit()
 }
 
+/// Set the per-thread time budget (seconds). Limits are thread-local; each new
+/// top-level computation scope restarts the deadline from this duration.
 #[pyfunction]
 #[pyo3(signature = (seconds=None))]
 fn set_time_limit(seconds: Option<f64>) -> PyResult<()> {
@@ -103,10 +115,11 @@ fn set_time_limit(seconds: Option<f64>) -> PyResult<()> {
     Ok(())
 }
 
-/// Configured time budget in seconds for this thread, or ``None`` when unset.
+/// Configured per-computation time duration for this thread, or ``None`` when unset.
 ///
-/// This is the limit *length*, not remaining wall time; nested ``with ua.limits(...)``
-/// should save/restore the returned value and re-apply it on exit (deadline resets on set).
+/// This is the limit length, not remaining wall time. Saving and restoring this value
+/// for nested ``ua.limits(...)`` re-applies the duration; a new computation scope
+/// starts a fresh deadline rather than tracking a shared wall clock.
 #[pyfunction]
 fn get_time_limit() -> Option<f64> {
     resource::time_limit_secs()
@@ -147,9 +160,12 @@ fn checkpoint_force(py: Python<'_>) -> PyResult<()> {
     resource::checkpoint_force().map_err(|e| ua_to_py(e, py))
 }
 
-/// Return ``memory`` or ``element`` from [`ResourceLimitError`]; ``None`` otherwise.
+/// Return ``memory`` or ``element`` for [`ResourceLimitError`]; ``None`` otherwise.
 #[pyfunction]
 fn resource_limit_kind(exc: &Bound<'_, PyAny>) -> Option<String> {
+    if !exc.is_instance_of::<ResourceLimitError>() {
+        return None;
+    }
     exc.getattr("limit_kind")
         .ok()
         .and_then(|kind| kind.extract::<String>().ok())

@@ -26,6 +26,17 @@ pub struct PyAbstractOperationNew {
     evaluation_mode: AbstractOperationEvaluationMode,
 }
 
+fn build_py_table_horner<F>(set_size: i32, arity: usize, mut fill: F) -> PyResult<Vec<i32>>
+where
+    F: FnMut(&[i32]) -> Result<i32, String>,
+{
+    Python::attach(|py| {
+        let _scope = resource::maybe_computation_scope();
+        resource::build_i32_table_horner(set_size, arity, |args| fill(args))
+            .map_err(|e| crate::resource::ua_to_py(e, py))
+    })
+}
+
 #[pymethods]
 impl PyAbstractOperationNew {
     #[staticmethod]
@@ -212,93 +223,58 @@ impl PyAbstractOperationNew {
 
     fn make_table(&mut self) -> PyResult<()> {
         match &self.evaluation_mode {
-            AbstractOperationEvaluationMode::IntTable(_) | AbstractOperationEvaluationMode::ValueTable(_, _) => Ok(()),
+            AbstractOperationEvaluationMode::IntTable(_)
+            | AbstractOperationEvaluationMode::ValueTable(_, _) => Ok(()),
             AbstractOperationEvaluationMode::IntFunction(func) => {
-                let func_clone = func.clone();
-
-                Python::attach(|py| {
-                    let arity = self.arity();
-                    let table_size = if arity == 0 {
-                        1
-                    } else {
-                        (self.set_size as usize)
-                            .checked_pow(arity as u32)
-                            .ok_or_else(|| PyValueError::new_err("Operation table size overflow"))?
-                    };
-                    let mut table = Vec::with_capacity(table_size);
-
-                    for encoded in 0..table_size {
-                        if encoded % resource::CHECKPOINT_INTERVAL as usize == 0 {
-                            resource::checkpoint().map_err(|e| crate::resource::ua_to_py(e, py))?;
+                let func = func.clone();
+                let set_size = self.set_size;
+                let arity = self.arity() as usize;
+                let table = build_py_table_horner(set_size, arity, |args| {
+                    Python::attach(|py| {
+                        let py_args = PyList::new(py, args).map_err(|e| e.to_string())?;
+                        let result = func.call1(py, (py_args,)).map_err(|e| e.to_string())?;
+                        let result_int: i32 =
+                            result.extract(py).map_err(|e: PyErr| e.to_string())?;
+                        if result_int < 0 || result_int >= set_size {
+                            return Err(format!(
+                                "Function returned {result_int} which is out of range [0, {set_size})"
+                            ));
                         }
-                        let args = uacalc::util::horner::horner_inv_same_size(
-                            encoded as i32,
-                            self.set_size,
-                            arity as usize,
-                        );
-                        let py_args = PyList::new(py, &args)?;
-                        let result = func_clone.call1(py, (py_args,))?;
-                        let result_int: i32 = result.extract(py)?;
-                        if result_int < 0 || result_int >= self.set_size {
-                            return Err(PyValueError::new_err(format!(
-                                "Function returned {result_int} which is out of range [0, {})",
-                                self.set_size
-                            )));
-                        }
-                        table.push(result_int);
-                    }
-
-                    self.evaluation_mode = AbstractOperationEvaluationMode::IntTable(table.into());
-                    Ok(())
-                })
+                        Ok(result_int)
+                    })
+                })?;
+                self.evaluation_mode = AbstractOperationEvaluationMode::IntTable(table.into());
+                Ok(())
             }
             AbstractOperationEvaluationMode::ValueFunction(func, universe) => {
-                let func_clone = func.clone();
-                let universe_clone = universe.clone();
-
-                Python::attach(|py| {
-                    let arity = self.arity();
-                    let table_size = if arity == 0 {
-                        1
-                    } else {
-                        (self.set_size as usize)
-                            .checked_pow(arity as u32)
-                            .ok_or_else(|| PyValueError::new_err("Operation table size overflow"))?
-                    };
-                    let mut table = Vec::with_capacity(table_size);
-
-                    for encoded in 0..table_size {
-                        if encoded % resource::CHECKPOINT_INTERVAL as usize == 0 {
-                            resource::checkpoint().map_err(|e| crate::resource::ua_to_py(e, py))?;
-                        }
-                        let args = uacalc::util::horner::horner_inv_same_size(
-                            encoded as i32,
-                            self.set_size,
-                            arity as usize,
-                        );
+                let func = func.clone();
+                let universe = universe.clone();
+                let set_size = self.set_size;
+                let arity = self.arity() as usize;
+                let table = build_py_table_horner(set_size, arity, |args| {
+                    Python::attach(|py| {
                         let universe_args: Vec<Py<PyAny>> = args
                             .iter()
                             .map(|&index| {
-                                universe_clone.element_or_error(index, "Operation argument")
+                                universe
+                                    .element_or_error(index, "Operation argument")
+                                    .map_err(|e| e.to_string())
                             })
-                            .collect::<PyResult<_>>()?;
-                        let py_args = PyList::new(py, &universe_args)?;
-                        let result = func_clone.call1(py, (py_args,))?;
-
-                        let result_index = universe_clone
-                            .index_of(py, result.bind(py))?
-                            .map(|index| index as i32);
-
-                        match result_index {
-                            Some(idx) => table.push(idx),
-                            None => return Err(PyValueError::new_err("Function returned a value not in the universe")),
-                        }
-                    }
-
-                    self.evaluation_mode =
-                        AbstractOperationEvaluationMode::ValueTable(table.into(), universe_clone);
-                    Ok(())
-                })
+                            .collect::<Result<_, _>>()?;
+                        let py_args = PyList::new(py, &universe_args).map_err(|e| e.to_string())?;
+                        let result = func.call1(py, (py_args,)).map_err(|e| e.to_string())?;
+                        universe
+                            .index_of(py, result.bind(py))
+                            .map_err(|e| e.to_string())?
+                            .map(|index| index as i32)
+                            .ok_or_else(|| {
+                                "Function returned a value not in the universe".to_string()
+                            })
+                    })
+                })?;
+                self.evaluation_mode =
+                    AbstractOperationEvaluationMode::ValueTable(table.into(), universe);
+                Ok(())
             }
         }
     }
@@ -427,6 +403,14 @@ impl PyAbstractOperationNew {
         py: Python<'_>,
         algebra_map: &PyUniverseMap,
     ) -> PyResult<()> {
+        let alg_size = i32::try_from(algebra_map.len())
+            .map_err(|_| PyValueError::new_err("Universe is too large"))?;
+        if self.set_size != alg_size {
+            return Err(PyValueError::new_err(format!(
+                "Operation has set size {}, expected {}",
+                self.set_size, alg_size
+            )));
+        }
         match &self.evaluation_mode {
             AbstractOperationEvaluationMode::ValueFunction(_, op_map)
             | AbstractOperationEvaluationMode::ValueTable(_, op_map) => {
@@ -444,6 +428,7 @@ impl PyAbstractOperationNew {
 
     /// Materialize as a table-backed [`IntOperation`] for Rust algebras (e.g. [`BasicAlgebra`]).
     pub(crate) fn materialize_int_operation(&mut self) -> PyResult<IntOperation> {
+        let _scope = resource::maybe_computation_scope();
         if !self.is_table_based() {
             self.make_table()?;
         }

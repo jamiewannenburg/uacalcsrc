@@ -660,7 +660,7 @@ where
     }
     let mut table = alloc_i32_table(set_size as usize, arity as u32)?;
     for i in 0..table.len() {
-        checkpoint()?;
+        checkpoint_force()?;
         let args = horner::horner_inv_same_size(i as i32, set_size, arity);
         table[i] = fill(&args).map_err(UaError::from)?;
     }
