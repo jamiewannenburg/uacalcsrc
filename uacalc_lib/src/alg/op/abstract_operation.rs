@@ -3,6 +3,8 @@ use pyo3::conversion::IntoPyObjectExt;
 use pyo3::exceptions::PyValueError;
 use pyo3::types::PyList;
 use std::sync::Arc;
+use uacalc::alg::op::IntOperation;
+use uacalc::resource;
 use crate::alg::op::operation_symbol::PyOperationSymbol;
 use crate::alg::universe_map::PyUniverseMap;
 
@@ -17,6 +19,7 @@ enum AbstractOperationEvaluationMode {
 
 /// Python wrapper for the new AbstractOperation class (supports both integer and non-integer universes)
 #[pyclass(skip_from_py_object)]
+#[derive(Clone)]
 pub struct PyAbstractOperationNew {
     symbol: uacalc::alg::op::OperationSymbol,
     set_size: i32,
@@ -215,10 +218,19 @@ impl PyAbstractOperationNew {
 
                 Python::attach(|py| {
                     let arity = self.arity();
-                    let table_size = if arity == 0 { 1 } else { (self.set_size as usize).pow(arity as u32) };
+                    let table_size = if arity == 0 {
+                        1
+                    } else {
+                        (self.set_size as usize)
+                            .checked_pow(arity as u32)
+                            .ok_or_else(|| PyValueError::new_err("Operation table size overflow"))?
+                    };
                     let mut table = Vec::with_capacity(table_size);
 
                     for encoded in 0..table_size {
+                        if encoded % resource::CHECKPOINT_INTERVAL as usize == 0 {
+                            resource::checkpoint().map_err(|e| crate::resource::ua_to_py(e, py))?;
+                        }
                         let args = uacalc::util::horner::horner_inv_same_size(
                             encoded as i32,
                             self.set_size,
@@ -227,6 +239,12 @@ impl PyAbstractOperationNew {
                         let py_args = PyList::new(py, &args)?;
                         let result = func_clone.call1(py, (py_args,))?;
                         let result_int: i32 = result.extract(py)?;
+                        if result_int < 0 || result_int >= self.set_size {
+                            return Err(PyValueError::new_err(format!(
+                                "Function returned {result_int} which is out of range [0, {})",
+                                self.set_size
+                            )));
+                        }
                         table.push(result_int);
                     }
 
@@ -240,10 +258,19 @@ impl PyAbstractOperationNew {
 
                 Python::attach(|py| {
                     let arity = self.arity();
-                    let table_size = if arity == 0 { 1 } else { (self.set_size as usize).pow(arity as u32) };
+                    let table_size = if arity == 0 {
+                        1
+                    } else {
+                        (self.set_size as usize)
+                            .checked_pow(arity as u32)
+                            .ok_or_else(|| PyValueError::new_err("Operation table size overflow"))?
+                    };
                     let mut table = Vec::with_capacity(table_size);
 
                     for encoded in 0..table_size {
+                        if encoded % resource::CHECKPOINT_INTERVAL as usize == 0 {
+                            resource::checkpoint().map_err(|e| crate::resource::ua_to_py(e, py))?;
+                        }
                         let args = uacalc::util::horner::horner_inv_same_size(
                             encoded as i32,
                             self.set_size,
@@ -395,6 +422,38 @@ impl PyAbstractOperationNew {
 }
 
 impl PyAbstractOperationNew {
+    pub(crate) fn require_compatible_universe(
+        &self,
+        py: Python<'_>,
+        algebra_map: &PyUniverseMap,
+    ) -> PyResult<()> {
+        match &self.evaluation_mode {
+            AbstractOperationEvaluationMode::ValueFunction(_, op_map)
+            | AbstractOperationEvaluationMode::ValueTable(_, op_map) => {
+                if !algebra_map.equals(py, op_map)? {
+                    return Err(PyValueError::new_err(
+                        "AbstractOperation universe must match the algebra universe in order",
+                    ));
+                }
+            }
+            AbstractOperationEvaluationMode::IntFunction(_)
+            | AbstractOperationEvaluationMode::IntTable(_) => {}
+        }
+        Ok(())
+    }
+
+    /// Materialize as a table-backed [`IntOperation`] for Rust algebras (e.g. [`BasicAlgebra`]).
+    pub(crate) fn materialize_int_operation(&mut self) -> PyResult<IntOperation> {
+        if !self.is_table_based() {
+            self.make_table()?;
+        }
+        let table = self.get_table().ok_or_else(|| {
+            PyValueError::new_err("AbstractOperation could not be materialized to a table")
+        })?;
+        IntOperation::new(self.symbol.clone(), self.set_size, table)
+            .map_err(PyValueError::new_err)
+    }
+
     pub(crate) fn from_value_table(
         symbol: uacalc::alg::op::OperationSymbol,
         table: Vec<i32>,

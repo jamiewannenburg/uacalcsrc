@@ -61,7 +61,11 @@ impl PyBasicAlgebra {
 }
 
 /// Helper function to extract operations from a Python list
-fn extract_operations(ops_list: &Bound<'_, PyList>) -> PyResult<Vec<Box<dyn Operation>>> {
+fn extract_operations(
+    py: Python<'_>,
+    ops_list: &Bound<'_, PyList>,
+    universe_map: &PyUniverseMap,
+) -> PyResult<Vec<Box<dyn Operation>>> {
     let mut rust_ops = Vec::new();
     
     for item in ops_list.iter() {
@@ -73,6 +77,12 @@ fn extract_operations(ops_list: &Bound<'_, PyList>) -> PyResult<Vec<Box<dyn Oper
         // Try to extract as PyBasicOperation
         else if let Ok(op) = item.extract::<PyRef<crate::alg::op::operation::PyBasicOperation>>() {
             rust_ops.push(Box::new(op.inner.clone()) as Box<dyn Operation>);
+        }
+        else if let Ok(op) = item.extract::<PyRef<crate::alg::op::abstract_operation::PyAbstractOperationNew>>() {
+            op.require_compatible_universe(py, universe_map)?;
+            let mut materialized = op.clone();
+            let int_op = materialized.materialize_int_operation()?;
+            rust_ops.push(Box::new(int_op) as Box<dyn Operation>);
         }
         // Try to extract as PyTermOperationImp
         else if let Ok(term_op) = item.extract::<PyRef<crate::alg::op::term_operation_imp::PyTermOperationImp>>() {
@@ -88,7 +98,7 @@ fn extract_operations(ops_list: &Bound<'_, PyList>) -> PyResult<Vec<Box<dyn Oper
         }
         else {
             return Err(PyValueError::new_err(
-                "Operations must be IntOperation, BasicOperation, or TermOperationImp"
+                "Operations must be IntOperation, BasicOperation, AbstractOperation, or TermOperationImp"
             ));
         }
     }
@@ -104,7 +114,7 @@ impl PyBasicAlgebra {
     ///     name (str): The name of the algebra
     ///     universe (List[int]): The universe set as a list of integers
     ///     operations (Optional[List[Operation]]): List of operations (optional, defaults to empty)
-    ///         Supported operation types: IntOperation, BasicOperation
+    ///         Supported operation types: IntOperation, BasicOperation, AbstractOperation
     ///
     /// Returns:
     ///     BasicAlgebra: A new BasicAlgebra instance
@@ -124,7 +134,7 @@ impl PyBasicAlgebra {
             .map_err(|_| PyValueError::new_err("Universe is too large"))?;
         // Extract operations if provided
         let ops = if let Some(ops_list) = operations {
-            extract_operations(ops_list)?
+            extract_operations(py, ops_list, &map)?
         } else {
             Vec::new()
         };

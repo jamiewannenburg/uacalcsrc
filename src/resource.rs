@@ -278,6 +278,16 @@ pub fn memory_limit() -> Option<u64> {
     with_state(|s| s.memory_limit)
 }
 
+/// Element-count budget configured for this thread, if any.
+pub fn element_limit() -> Option<u64> {
+    with_state(|s| s.element_limit)
+}
+
+/// Time budget configured for this thread, if any (seconds).
+pub fn time_limit_secs() -> Option<f64> {
+    with_state(|s| s.time_limit.map(|d| d.as_secs_f64()))
+}
+
 pub fn set_memory_limit(limit: Option<u64>) {
     with_state(|s| s.memory_limit = limit);
     sync_limits_configured();
