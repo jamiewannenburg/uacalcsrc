@@ -57,6 +57,24 @@ def _pytest_configure_env_check(config):
             pytest.exit("Test environment preflight failed (see tools/check_test_env.py)", returncode=rc)
 
 
+def _reset_operation_symbol_counters() -> None:
+    reset = getattr(
+        getattr(uacalc_lib.alg, "OperationSymbol", None),
+        "reset_operation_symbol_counters",
+        None,
+    )
+    if callable(reset):
+        reset()
+
+
+@pytest.fixture(autouse=True)
+def reset_operation_symbol_counters():
+    """Keep process-wide names such as ``b_0`` independent across tests."""
+    _reset_operation_symbol_counters()
+    yield
+    _reset_operation_symbol_counters()
+
+
 @pytest.fixture(autouse=True)
 def reset_resource_limits():
     """Teardown thread-local limit state between tests that touch budgets."""

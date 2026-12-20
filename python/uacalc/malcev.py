@@ -168,9 +168,14 @@ def weak_nu_term(alg: Any, arity: int) -> Term | None:
     return wnu_term(alg, arity)
 
 
-def weak_majority_term(alg: Any) -> Term | None:
-    """A weak majority term for ``alg``, or ``None``."""
-    return _call_term("weak_majority_term", alg)
+def weak_majority_term(alg: Any, is_idempotent: bool = False) -> Term | None:
+    """A weak majority term for ``alg``, or ``None``.
+
+    Java ``weakMajorityTerm(alg)`` searches as if the algebra were not
+    idempotent. Pass ``is_idempotent=True`` to use the faster idempotent
+    search (Java ``weakMajorityTerm(alg, true)``).
+    """
+    return _call_term("weak_majority_term", alg, bool(is_idempotent))
 
 
 def semilattice_term(alg: Any) -> Term | None:
@@ -183,8 +188,13 @@ def difference_term(alg: Any) -> Term | None:
     return _call_term("difference_term", alg)
 
 
-def jonsson_terms(alg: Any) -> list[Term] | None:
-    """Jónsson terms for ``alg``, or ``None``."""
+def jonsson_terms(alg: Any, alvin_variant: bool = False) -> list[Term] | None:
+    """Jónsson terms for ``alg``, or ``None``.
+
+    Pass ``alvin_variant=True`` for Java ``jonssonTerms(alg, true)``.
+    """
+    if alvin_variant:
+        return _call_terms("jonsson_terms", alg, True)
     return _call_terms("jonsson_terms", alg)
 
 
@@ -282,13 +292,28 @@ def perm_level_idempotent(alg: Any) -> int:
     return int(_call_plain("perm_level_idempotent", alg))
 
 
-def local_distributivity_level(a: Any, b: Any, c: Any, alg: Any) -> int:
-    """Local distributivity level of labels ``a``, ``b``, ``c``."""
-    raw, _, index = _algebra_parts(alg)
-    ia = _index(index, a, what="a")
-    ib = _index(index, b, what="b")
-    ic = _index(index, c, what="c")
-    return int(lib_call(_lib_alg().local_distributivity_level, ia, ib, ic, raw))
+def local_distributivity_level(*args: Any) -> int:
+    """Local distributivity level.
+
+    ``local_distributivity_level(alg)`` is Java
+    ``Malcev.localDistributivityLevel(SmallAlgebra)``.
+    ``local_distributivity_level(a, b, c, alg)`` is the triple overload.
+    ``None`` is a legal universe label, so dispatch is by argument count.
+    """
+    if len(args) == 1:
+        raw, _, _ = _algebra_parts(args[0])
+        return int(lib_call(_lib_alg().local_distributivity_level_alg, raw))
+    if len(args) == 4:
+        a, b, c, alg = args
+        raw, _, index = _algebra_parts(alg)
+        ia = _index(index, a, what="a")
+        ib = _index(index, b, what="b")
+        ic = _index(index, c, what="c")
+        return int(lib_call(_lib_alg().local_distributivity_level, ia, ib, ic, raw))
+    raise TypeError(
+        "local_distributivity_level() expects (alg) or (a, b, c, alg), "
+        f"got {len(args)} arguments"
+    )
 
 
 def day_quadruple(a: Any, b: Any, c: Any, d: Any, alg: Any) -> bool:

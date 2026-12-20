@@ -23,6 +23,7 @@ from typing import Any
 
 from uacalc._bridge import get_lib, lib_call
 from uacalc._universe import (
+    label_in_index,
     label_index_map,
     require_in_universe,
     universes_equal,
@@ -397,7 +398,7 @@ def _as_label_sequence(algebra: Algebra, items: Any, *, what: str) -> list[Any]:
         hashable = True
     except TypeError:
         hashable = False
-    if hashable and items in index:
+    if hashable and label_in_index(items, index):
         return [items]
     if isinstance(items, (str, bytes)) or not isinstance(items, Iterable):
         raise TypeError(f"{what} must be a universe label or an iterable of labels")

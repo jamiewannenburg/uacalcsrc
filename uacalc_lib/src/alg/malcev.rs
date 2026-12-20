@@ -49,6 +49,7 @@ pub fn register_malcev_functions(_py: Python, m: &Bound<'_, PyModule>) -> PyResu
     m.add_function(wrap_pyfunction!(congruence_modular_variety, m)?)?;
     m.add_function(wrap_pyfunction!(jonsson_level, m)?)?;
     m.add_function(wrap_pyfunction!(local_distributivity_level, m)?)?;
+    m.add_function(wrap_pyfunction!(local_distributivity_level_alg, m)?)?;
     m.add_function(wrap_pyfunction!(day_quadruple, m)?)?;
     m.add_function(wrap_pyfunction!(find_day_quadruple_in_square, m)?)?;
     m.add_function(wrap_pyfunction!(sd_meet_idempotent, m)?)?;
@@ -192,9 +193,19 @@ fn weak_nu_term(py: Python<'_>, algebra: &PyBasicAlgebra, arity: usize) -> PyRes
 /// # Returns
 /// The weak majority term if one exists, None otherwise
 #[pyfunction]
-fn weak_majority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
+#[pyo3(signature = (algebra, is_idempotent=None))]
+fn weak_majority_term(
+    py: Python<'_>,
+    algebra: &PyBasicAlgebra,
+    is_idempotent: Option<bool>,
+) -> PyResult<Option<Py<PyAny>>> {
     let inner = algebra.inner.clone();
-    optional_term_to_py(py, move || malcev::weak_majority_term(&inner))
+    match is_idempotent {
+        Some(flag) => optional_term_to_py(py, move || {
+            malcev::weak_majority_term_with_idempotent(&inner, flag)
+        }),
+        None => optional_term_to_py(py, move || malcev::weak_majority_term(&inner)),
+    }
 }
 
 /// Find a semilattice term for the algebra.
@@ -231,9 +242,16 @@ fn difference_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<
 /// # Returns
 /// List of Jonsson terms if they exist, None otherwise
 #[pyfunction]
-fn jonsson_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
+#[pyo3(signature = (algebra, alvin_variant=false))]
+fn jonsson_terms(
+    py: Python<'_>,
+    algebra: &PyBasicAlgebra,
+    alvin_variant: bool,
+) -> PyResult<Option<Vec<Py<PyAny>>>> {
     let inner = algebra.inner.clone();
-    optional_term_list_to_py(py, move || malcev::jonsson_terms(&inner))
+    optional_term_list_to_py(py, move || {
+        malcev::jonsson_terms_with_variant(&inner, alvin_variant)
+    })
 }
 
 /// Find Hagemann-Mitschke terms for the algebra.
@@ -398,11 +416,24 @@ fn jonsson_level(algebra: &PyBasicAlgebra) -> PyResult<i32> {
 /// # Returns
 /// The local distributivity level, or -1 if (a,c) is not in the join
 #[pyfunction]
-fn local_distributivity_level(a: usize, b: usize, c: usize, algebra: &PyBasicAlgebra) -> PyResult<i32> {
-    match malcev::local_distributivity_level(a, b, c, &algebra.inner) {
-        Ok(level) => Ok(level),
-        Err(e) => Err(PyValueError::new_err(e)),
-    }
+fn local_distributivity_level(
+    py: Python<'_>,
+    a: usize,
+    b: usize,
+    c: usize,
+    algebra: &PyBasicAlgebra,
+) -> PyResult<i32> {
+    let inner = algebra.inner.clone();
+    run_term_computation(py, move || {
+        malcev::local_distributivity_level(a, b, c, &inner)
+    })
+}
+
+/// Max local distributivity level over the algebra (Java overload on SmallAlgebra).
+#[pyfunction]
+fn local_distributivity_level_alg(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<i32> {
+    let inner = algebra.inner.clone();
+    run_term_computation(py, move || malcev::local_distributivity_level_alg(&inner))
 }
 
 /// Find a Day quadruple in the square of the algebra.

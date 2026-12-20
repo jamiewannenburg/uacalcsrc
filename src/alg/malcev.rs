@@ -739,11 +739,23 @@ pub fn weak_majority_term<T>(alg: &dyn SmallAlgebra<UniverseItem = T>) -> Result
 where
     T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static
 {
+    // Java `weakMajorityTerm(alg)` calls `weakMajorityTerm(alg, false)`.
+    weak_majority_term_with_idempotent(alg, false)
+}
+
+/// Find a weak majority term, using the faster idempotent search when requested.
+///
+/// Java `Malcev.weakMajorityTerm(SmallAlgebra, boolean)`.
+pub fn weak_majority_term_with_idempotent<T>(
+    alg: &dyn SmallAlgebra<UniverseItem = T>,
+    is_idempotent: bool,
+) -> Result<Option<Box<dyn Term>>, String>
+where
+    T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static
+{
     if alg.cardinality() == 1 {
         return Ok(Some(Box::new(VariableImp::x())));
     }
-    
-    let is_idempotent = alg.is_idempotent();
     
     let mut f2 = f2_plain(alg)?;
     use crate::alg::Algebra;
@@ -1124,7 +1136,19 @@ pub fn jonsson_terms<T>(alg: &dyn SmallAlgebra<UniverseItem = T>) -> Result<Opti
 where
     T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static
 {
-    let alvin_variant = false; // Use standard Jonsson variant
+    jonsson_terms_with_variant(alg, false)
+}
+
+/// Find Jónsson terms, optionally using the Alvin variant.
+///
+/// Java `Malcev.jonssonTerms(SmallAlgebra, boolean)`.
+pub fn jonsson_terms_with_variant<T>(
+    alg: &dyn SmallAlgebra<UniverseItem = T>,
+    alvin_variant: bool,
+) -> Result<Option<Vec<Box<dyn Term>>>, String>
+where
+    T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static
+{
     
     // Check if idempotent - if so, verify congruence distributivity first
     if alg.is_idempotent() {
@@ -3368,6 +3392,50 @@ where
     
     // Compute permutability level
     Ok(Partition::permutability_level(a, c, &alpha, &beta))
+}
+
+/// Max local distributivity level over all triples, matching Java
+/// `Malcev.localDistributivityLevel(SmallAlgebra)`.
+///
+/// Returns `-1` if some triple is not locally distributive.
+pub fn local_distributivity_level_alg<T>(
+    alg: &dyn SmallAlgebra<UniverseItem = T>,
+) -> Result<i32, String>
+where
+    T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static,
+{
+    use crate::alg::sublat::SubalgebraLattice;
+
+    let size = alg.cardinality();
+    if size < 0 {
+        return Err("algebra has unknown cardinality".to_string());
+    }
+    let mut lattice = SubalgebraLattice::new_safe(alg.clone_box())?;
+    let mut max_level = -1;
+    for a in 0..size {
+        for b in 0..size {
+            for c in (a + 1)..size {
+                if a == b || b == c {
+                    continue;
+                }
+                let generated = lattice
+                    .sg_checked(&[a, b, c])
+                    .map_err(|e| e.to_string())?;
+                let sub = lattice.sg_subalgebra(&generated);
+                let ia = sub.index(a).ok_or_else(|| format!("element {a} missing from generated subalgebra"))?;
+                let ib = sub.index(b).ok_or_else(|| format!("element {b} missing from generated subalgebra"))?;
+                let ic = sub.index(c).ok_or_else(|| format!("element {c} missing from generated subalgebra"))?;
+                let level = local_distributivity_level(ia, ib, ic, &sub)?;
+                if level == -1 {
+                    return Ok(-1);
+                }
+                if level > max_level {
+                    max_level = level;
+                }
+            }
+        }
+    }
+    Ok(max_level)
 }
 
 /// Check if a, b, c, d form a Day quadruple in the algebra.
