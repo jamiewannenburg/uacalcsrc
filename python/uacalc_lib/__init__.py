@@ -12,19 +12,15 @@ for IDEs and type checkers.
 from __future__ import annotations
 
 import importlib.util
-import json
-import os
 import pathlib
 import sys
-import sysconfig
-from urllib.parse import unquote, urlparse
 
 # For maturin's mixed rust/python pattern with PyO3:
 # When we have an __init__.py, Python imports this file instead of the native extension.
 # We need to explicitly load the native extension and expose its contents.
 
 _package_dir = pathlib.Path(__file__).resolve().parent
-_native_loaded = False
+_native_was_loaded = False
 
 
 def _abi_tag() -> str:
@@ -32,27 +28,14 @@ def _abi_tag() -> str:
     return f"cp{vi.major}{vi.minor}"
 
 
-def _is_site_packages_path(path: pathlib.Path) -> bool:
-    lowered = {part.lower() for part in path.parts}
-    return "site-packages" in lowered or "dist-packages" in lowered
-
-
-def _find_repo_root(start: pathlib.Path) -> pathlib.Path | None:
-    for directory in (start, *start.parents):
-        if (directory / "pyproject.toml").is_file() and (directory / "uacalc_lib" / "Cargo.toml").is_file():
-            return directory
-    return None
-
-
 def _path_from_file_url(url: str) -> pathlib.Path | None:
+    from urllib.parse import urlparse
+    from urllib.request import url2pathname
+
     parsed = urlparse(url)
     if parsed.scheme != "file":
         return None
-    # Windows file URLs are file:///C:/... ; unquote handles encoding.
-    raw = unquote(parsed.path)
-    if len(raw) >= 3 and raw[0] == "/" and raw[2] == ":":
-        raw = raw[1:]
-    return pathlib.Path(raw)
+    return pathlib.Path(url2pathname(parsed.path))
 
 
 def _normalize_editable_project_root(location: pathlib.Path) -> pathlib.Path | None:
@@ -68,8 +51,10 @@ def _normalize_editable_project_root(location: pathlib.Path) -> pathlib.Path | N
     return None
 
 
-def editable_project_root() -> pathlib.Path | None:
+def _editable_project_root() -> pathlib.Path | None:
     """Project root when this install is editable (``maturin develop`` / PEP 660)."""
+    import json
+
     import importlib.metadata as im
 
     for dist_name in ("uacalc", "uacalc_lib"):
@@ -77,12 +62,17 @@ def editable_project_root() -> pathlib.Path | None:
             dist = im.distribution(dist_name)
         except im.PackageNotFoundError:
             continue
+        raw = dist.read_text("direct_url.json")
+        if not raw:
+            continue
         try:
-            payload = json.loads(dist.read_text("direct_url.json"))
-        except (FileNotFoundError, OSError, json.JSONDecodeError):
+            payload = json.loads(raw)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
             continue
         if not payload.get("dir_info", {}).get("editable"):
-            return None
+            continue
         url = payload.get("url", "")
         location = _path_from_file_url(url)
         if location is None:
@@ -93,13 +83,15 @@ def editable_project_root() -> pathlib.Path | None:
     return None
 
 
-def checkout_native_dir(package_dir: pathlib.Path) -> pathlib.Path | None:
+def _checkout_native_dir(package_dir: pathlib.Path) -> pathlib.Path | None:
     """``<repo>/python/uacalc_lib`` when an editable install may load natives from the checkout."""
+    import os
+
     if os.environ.get("UACALC_LIB_DEVELOP") == "1":
         forced = pathlib.Path(os.environ.get("UACALC_LIB_REPO", ".")).resolve() / "python" / "uacalc_lib"
         if forced.is_dir() and forced.resolve() != package_dir.resolve():
             return forced
-    root = editable_project_root()
+    root = _editable_project_root()
     if root is None:
         return None
     dev_native = root / "python" / "uacalc_lib"
@@ -111,6 +103,8 @@ def checkout_native_dir(package_dir: pathlib.Path) -> pathlib.Path | None:
 
 
 def _extension_name_suffixes() -> tuple[str, ...]:
+    import sysconfig
+
     suffixes = sysconfig.get_config_var("EXTENSION_SUFFIXES")
     if suffixes:
         return tuple(suffixes)
@@ -144,7 +138,6 @@ def _glob_native_modules(root: pathlib.Path) -> list[pathlib.Path]:
     for path in root.glob(f"uacalc_lib.{tag}-*"):
         if path.suffix in {".pyd", ".so", ".dylib"}:
             _add(path)
-    # Last resort: untagged globs (wrong ABI may exist in old trees).
     for pattern in ("uacalc_lib.*.pyd", "uacalc_lib.*.so", "uacalc_lib.*.dylib"):
         for path in root.glob(pattern):
             _add(path)
@@ -152,40 +145,39 @@ def _glob_native_modules(root: pathlib.Path) -> list[pathlib.Path]:
 
 
 def _abi_match_rank(path: pathlib.Path) -> int:
+    """Lower is better: 0 = ``EXTENSION_SUFFIXES``, 1 = ``uacalc_lib.{tag}-*``, 2 = fallback glob."""
     name = path.name
     for suffix in _extension_name_suffixes():
         if name == f"uacalc_lib{suffix}":
             return 0
     tag = _abi_tag()
-    # Wheel-style name: ``uacalc_lib.cp314-win_amd64.pyd`` (tag right after ``uacalc_lib.``).
     if name.startswith(f"uacalc_lib.{tag}-"):
-        return 0
-    return 1
+        return 1
+    return 2
 
 
-def extension_candidates(package_dir: pathlib.Path | None = None) -> list[pathlib.Path]:
+def _extension_candidates(package_dir: pathlib.Path | None = None) -> list[pathlib.Path]:
     """Return native extension paths to try, highest priority first.
 
     Ordering (first successful load wins):
 
-    1. Exact ABI suffix for the running interpreter before other ``uacalc_lib.*`` globs.
-    2. For **editable** installs only: the checkout ``python/uacalc_lib`` artifact
-       over a co-located ``site-packages`` copy (stale Windows ``maturin develop``).
-    3. Newer ``mtime`` within the same priority tier.
+    1. Exact ``EXTENSION_SUFFIXES`` match, then ``uacalc_lib.{abi}-*``, then other globs.
+    2. For **editable** installs only: checkout ``python/uacalc_lib`` over co-located
+       ``site-packages`` (stale Windows ``maturin develop``).
+    3. Newer ``mtime`` within the same tier.
 
-    Non-editable wheels never search outside ``package_dir``, even when the venv lives
-    inside a source checkout (no stray checkout ``.pyd`` over the wheel binary).
-    Set ``UACALC_LIB_DEVELOP=1`` to force the checkout directory when needed.
+    Non-editable wheels search only ``package_dir``, even when the venv is inside a checkout.
+    Set ``UACALC_LIB_DEVELOP=1`` to force the checkout directory.
     """
     pkg = (package_dir or _package_dir).resolve()
-    roots: list[tuple[pathlib.Path, int]] = [(pkg, 0)]
-    dev = checkout_native_dir(pkg)
+    dev = _checkout_native_dir(pkg)
+    roots: list[pathlib.Path] = [pkg]
     if dev is not None:
-        roots.append((dev, 1))
+        roots.append(dev)
 
     seen: set[pathlib.Path] = set()
     matches: list[pathlib.Path] = []
-    for root, _ in roots:
+    for root in roots:
         for path in _glob_native_modules(root):
             key = path.resolve()
             if key in seen:
@@ -201,7 +193,7 @@ def extension_candidates(package_dir: pathlib.Path | None = None) -> list[pathli
             return 1
         return 0
 
-    def _sort_key(path: pathlib.Path) -> tuple[int, int, int, float]:
+    def _sort_key(path: pathlib.Path) -> tuple[int, int, float]:
         return (
             _abi_match_rank(path),
             -_location_priority(path),
@@ -212,9 +204,35 @@ def extension_candidates(package_dir: pathlib.Path | None = None) -> list[pathli
     return matches
 
 
+_loader_globals = frozenset(
+    {
+        "_abi_tag",
+        "_path_from_file_url",
+        "_normalize_editable_project_root",
+        "_editable_project_root",
+        "_checkout_native_dir",
+        "_extension_name_suffixes",
+        "_glob_native_modules",
+        "_abi_match_rank",
+        "_extension_candidates",
+        "_package_dir",
+        "_native_was_loaded",
+        "_loader_globals",
+        "_stdlib_modules",
+        "_native",
+        "_temp_module",
+        "_held",
+        "_package",
+        "importlib",
+        "sys",
+        "pathlib",
+        "importlib.util",
+    }
+)
+
 _stdlib_modules = frozenset({"importlib", "sys"})
 
-for ext_file in extension_candidates():
+for ext_file in _extension_candidates():
     try:
         spec = importlib.util.spec_from_file_location("uacalc_lib", ext_file)
         if not (spec and spec.loader):
@@ -234,31 +252,22 @@ for ext_file in extension_candidates():
                     "__doc__",
                 ):
                     setattr(_package, name, getattr(_native, name))
-            _native_loaded = True
+            _native_was_loaded = True
             break
         finally:
             sys.modules[__name__] = _package
             if _held is not None and _held is not _package:
-                pass  # keep the live package in sys.modules
+                pass
     except Exception:
         continue
 
-if _native_loaded:
+_loaded_ok = _native_was_loaded
+if _loaded_ok:
     _pkg = sys.modules[__name__]
-    for _leak in (
-        "_native",
-        "_temp_module",
-        "_held",
-        "_package",
-        "_stdlib_modules",
-        "importlib",
-        "sys",
-        "pathlib",
-        "importlib.util",
-    ):
+    for _leak in _loader_globals:
         _pkg.__dict__.pop(_leak, None)
 
-if not _native_loaded:
+if not _loaded_ok:
     try:
         _temp_module = sys.modules.pop(__name__, None)
         try:
@@ -267,9 +276,9 @@ if not _native_loaded:
             _native = importlib.import_module("uacalc_lib")
             if getattr(_native, "__file__", None) != __file__:
                 sys.modules[__name__] = _native
-                _native_loaded = True
+                _native_was_loaded = True
         finally:
-            if not _native_loaded and _temp_module is not None:
+            if not _loaded_ok and _temp_module is not None:
                 sys.modules[__name__] = _temp_module
     except Exception:
         pass

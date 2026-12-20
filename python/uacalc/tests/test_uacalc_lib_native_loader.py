@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.metadata
 import importlib.util
+import json
 import pathlib
 import time
 
@@ -40,6 +43,91 @@ def _touch(path: pathlib.Path, *, mtime: float | None = None) -> None:
         os.utime(path, (mtime, mtime))
 
 
+class TestEditableProjectRoot:
+    def test_missing_direct_url_json_returns_none_not_type_error(
+        self, lib_loader, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class _Dist:
+            def read_text(self, name: str) -> str | None:
+                if name == "direct_url.json":
+                    return None
+                raise FileNotFoundError(name)
+
+        monkeypatch.setattr(importlib.metadata, "distribution", lambda _name: _Dist())
+        assert lib_loader._editable_project_root() is None
+
+    def test_non_editable_uacalc_checks_uacalc_lib_dist(
+        self, lib_loader, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        repo = tmp_path / "uacalcsrc"
+        repo.mkdir()
+        (repo / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+        (repo / "uacalc_lib").mkdir(parents=True)
+        (repo / "uacalc_lib" / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+        file_url = repo.as_uri()
+        wheel_only = json.dumps(
+            {"dir_info": {"editable": False}, "url": "file:///unused/wheel"}
+        )
+        editable = json.dumps({"dir_info": {"editable": True}, "url": file_url})
+
+        def _distribution(name: str):
+            class _Dist:
+                def read_text(self, key: str) -> str:
+                    if key != "direct_url.json":
+                        raise FileNotFoundError(key)
+                    if name == "uacalc":
+                        return wheel_only
+                    if name == "uacalc_lib":
+                        return editable
+                    raise importlib.metadata.PackageNotFoundError(name)
+
+            return _Dist()
+
+        monkeypatch.setattr(importlib.metadata, "distribution", _distribution)
+        assert lib_loader._editable_project_root() == repo.resolve()
+
+    def test_non_editable_on_both_distributions_returns_none(
+        self, lib_loader, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        payload = json.dumps({"dir_info": {"editable": False}, "url": "file:///tmp/x"})
+
+        class _Dist:
+            def read_text(self, name: str) -> str:
+                if name == "direct_url.json":
+                    return payload
+                raise FileNotFoundError(name)
+
+        monkeypatch.setattr(importlib.metadata, "distribution", lambda _name: _Dist())
+        assert lib_loader._editable_project_root() is None
+
+    def test_absent_direct_url_uses_site_packages_native_only(
+        self,
+        lib_loader,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        class _Dist:
+            def read_text(self, name: str) -> str | None:
+                if name == "direct_url.json":
+                    return None
+                raise FileNotFoundError(name)
+
+        monkeypatch.setattr(importlib.metadata, "distribution", lambda _name: _Dist())
+        repo = tmp_path / "uacalcsrc"
+        dev = repo / "python" / "uacalc_lib"
+        site = tmp_path / "Lib" / "site-packages" / "uacalc_lib"
+        site.mkdir(parents=True)
+        suffix = lib_loader._extension_name_suffixes()[0]
+        wheel_pyd = site / f"uacalc_lib{suffix}"
+        _touch(dev / f"uacalc_lib{suffix}")
+        _touch(wheel_pyd)
+        monkeypatch.delenv("UACALC_LIB_DEVELOP", raising=False)
+
+        candidates = lib_loader._extension_candidates(site)
+        assert candidates[0].resolve() == wheel_pyd.resolve()
+        assert all(p.resolve().parent == site.resolve() for p in candidates)
+
+
 class TestExtensionCandidates:
     def test_wheel_in_repo_checkout_does_not_use_checkout_native(
         self,
@@ -58,10 +146,10 @@ class TestExtensionCandidates:
         _touch(wheel_pyd, mtime=now)
         _touch(stray_pyd, mtime=now + 1000)
 
-        monkeypatch.setattr(lib_loader, "editable_project_root", lambda: None)
+        monkeypatch.setattr(lib_loader, "_editable_project_root", lambda: None)
         monkeypatch.delenv("UACALC_LIB_DEVELOP", raising=False)
 
-        candidates = lib_loader.extension_candidates(site)
+        candidates = lib_loader._extension_candidates(site)
         paths = [p.resolve() for p in candidates]
         assert wheel_pyd.resolve() in paths
         assert stray_pyd.resolve() not in paths
@@ -88,10 +176,10 @@ class TestExtensionCandidates:
         _touch(stale, mtime=base + 5000)
         _touch(fresh, mtime=base)
 
-        monkeypatch.setattr(lib_loader, "editable_project_root", lambda: repo)
+        monkeypatch.setattr(lib_loader, "_editable_project_root", lambda: repo)
         monkeypatch.delenv("UACALC_LIB_DEVELOP", raising=False)
 
-        candidates = lib_loader.extension_candidates(site)
+        candidates = lib_loader._extension_candidates(site)
         assert candidates
         assert candidates[0].resolve() == fresh.resolve()
 
@@ -107,18 +195,22 @@ class TestExtensionCandidates:
         right = pkg / f"uacalc_lib{primary_suffix}"
         tag = lib_loader._abi_tag()
         wrong_tag = "cp311" if tag != "cp311" else "cp310"
+        tagged = pkg / f"uacalc_lib.{tag}-otherabi.pyd"
         wrong = pkg / f"uacalc_lib.{wrong_tag}-legacy.pyd"
         base = time.time()
-        _touch(wrong, mtime=base + 100)
+        _touch(wrong, mtime=base + 200)
+        _touch(tagged, mtime=base + 100)
         _touch(right, mtime=base)
 
-        monkeypatch.setattr(lib_loader, "editable_project_root", lambda: None)
+        monkeypatch.setattr(lib_loader, "_editable_project_root", lambda: None)
         monkeypatch.delenv("UACALC_LIB_DEVELOP", raising=False)
 
-        candidates = lib_loader.extension_candidates(pkg)
+        candidates = lib_loader._extension_candidates(pkg)
         assert lib_loader._abi_match_rank(candidates[0]) == 0
         assert candidates[0].resolve() == right.resolve()
-        assert lib_loader._abi_match_rank(candidates[-1]) == 1 or len(candidates) == 1
+        if len(candidates) > 1:
+            assert lib_loader._abi_match_rank(candidates[1]) == 1
+        assert lib_loader._abi_match_rank(wrong) == 2
 
     def test_editable_via_pth_uses_package_dir_only(
         self,
@@ -136,8 +228,8 @@ class TestExtensionCandidates:
         native = dev / f"uacalc_lib{suffix}"
         _touch(native)
 
-        monkeypatch.setattr(lib_loader, "editable_project_root", lambda: repo)
+        monkeypatch.setattr(lib_loader, "_editable_project_root", lambda: repo)
         monkeypatch.delenv("UACALC_LIB_DEVELOP", raising=False)
 
-        candidates = lib_loader.extension_candidates(dev)
+        candidates = lib_loader._extension_candidates(dev)
         assert [p.resolve() for p in candidates] == [native.resolve()]
