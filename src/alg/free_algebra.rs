@@ -401,6 +401,17 @@ impl FreeAlgebra
         Ok(FreeAlgebra { inner: sub_prod })
     }
 
+    /// Compute the universe of a free algebra constructed with `make_universe = false`.
+    ///
+    /// Java exposes this as a later `makeUniverse` step. If the universe is
+    /// already present, this is a no-op.
+    pub fn compute_universe_safe(&mut self) -> Result<(), String> {
+        if self.inner.cardinality() > 0 {
+            return Ok(());
+        }
+        self.inner.compute_universe(true, None)
+    }
+
     /// Setup generators and product algebra.
     /// 
     /// This is the core method that creates the generators and product algebra

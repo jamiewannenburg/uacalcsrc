@@ -16,6 +16,7 @@ from uacalc.constructions import (
     subalgebra,
     subdirect_product,
 )
+from uacalc.free import FreeAlgebra, find_equation_of_a_not_b, free_algebra
 from uacalc.io import load, save
 from uacalc.errors import (
     LimitError,
@@ -33,6 +34,7 @@ __license__ = "MIT"
 
 __all__ = [
     "Algebra",
+    "FreeAlgebra",
     "LimitError",
     "MemoryLimitError",
     "Operation",
@@ -40,6 +42,8 @@ __all__ = [
     "TimeLimitError",
     "UACalcError",
     "__version__",
+    "find_equation_of_a_not_b",
+    "free_algebra",
     "homomorphic_image",
     "limits",
     "load",

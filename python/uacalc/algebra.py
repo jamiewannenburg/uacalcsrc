@@ -190,6 +190,12 @@ class Algebra:
     def __len__(self) -> int:
         return self.cardinality()
 
+    def __iter__(self):
+        return iter(self._universe)
+
+    def __getitem__(self, index: int) -> Any:
+        return self._universe[index]
+
     @property
     def operations(self) -> dict[str, Operation]:
         return dict(self._operations)
@@ -346,6 +352,11 @@ class Algebra:
         from uacalc.constructions import subdirect_product
 
         return subdirect_product(self, other, *others, generators=generators, name=name)
+
+    def free_algebra(self, num_gens: int, **kwargs: Any) -> Any:
+        from uacalc.free import free_algebra
+
+        return free_algebra(self, num_gens, **kwargs)
 
 
 def load(path: str | Path) -> Algebra:

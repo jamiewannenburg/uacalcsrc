@@ -214,9 +214,13 @@ Matches UACalc: **`FreeAlgebra(SmallAlgebra alg, int num_gens)`** — the free a
 
 ```python
 F = ua.free_algebra(A, num_gens=3)
+# optional UACalc flags:
+F = ua.free_algebra(
+    A, 3, name=None, make_universe=True, thin_generators=False, decompose=False
+)
 ```
 
-(`A` may be a `SmallAlgebra` wrapper or coerced from `Algebra`.)
+(`A` is a `uacalc.Algebra`. The result is a `FreeAlgebra`, a first-class `Algebra` with generator and term metadata.)
 
 ### Context manager
 
@@ -307,6 +311,7 @@ python/uacalc/
   algebra.py
   operation.py
   constructions.py
+  free.py
   lattice.py
   lat/
   limits.py
