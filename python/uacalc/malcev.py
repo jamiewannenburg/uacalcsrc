@@ -168,15 +168,13 @@ def weak_nu_term(alg: Any, arity: int) -> Term | None:
     return wnu_term(alg, arity)
 
 
-def weak_majority_term(alg: Any, is_idempotent: bool | None = None) -> Term | None:
+def weak_majority_term(alg: Any, is_idempotent: bool = False) -> Term | None:
     """A weak majority term for ``alg``, or ``None``.
 
     Java ``weakMajorityTerm(alg)`` searches as if the algebra were not
     idempotent. Pass ``is_idempotent=True`` to use the faster idempotent
     search (Java ``weakMajorityTerm(alg, true)``).
     """
-    if is_idempotent is None:
-        return _call_term("weak_majority_term", alg)
     return _call_term("weak_majority_term", alg, bool(is_idempotent))
 
 
@@ -294,30 +292,28 @@ def perm_level_idempotent(alg: Any) -> int:
     return int(_call_plain("perm_level_idempotent", alg))
 
 
-def local_distributivity_level(
-    a: Any,
-    b: Any = None,
-    c: Any = None,
-    alg: Any = None,
-) -> int:
+def local_distributivity_level(*args: Any) -> int:
     """Local distributivity level.
 
     ``local_distributivity_level(alg)`` is Java
     ``Malcev.localDistributivityLevel(SmallAlgebra)``.
     ``local_distributivity_level(a, b, c, alg)`` is the triple overload.
+    ``None`` is a legal universe label, so dispatch is by argument count.
     """
-    if b is None and c is None and alg is None:
-        raw, _, _ = _algebra_parts(a)
+    if len(args) == 1:
+        raw, _, _ = _algebra_parts(args[0])
         return int(lib_call(_lib_alg().local_distributivity_level_alg, raw))
-    if b is None or c is None or alg is None:
-        raise TypeError(
-            "local_distributivity_level() expects (alg) or (a, b, c, alg)"
-        )
-    raw, _, index = _algebra_parts(alg)
-    ia = _index(index, a, what="a")
-    ib = _index(index, b, what="b")
-    ic = _index(index, c, what="c")
-    return int(lib_call(_lib_alg().local_distributivity_level, ia, ib, ic, raw))
+    if len(args) == 4:
+        a, b, c, alg = args
+        raw, _, index = _algebra_parts(alg)
+        ia = _index(index, a, what="a")
+        ib = _index(index, b, what="b")
+        ic = _index(index, c, what="c")
+        return int(lib_call(_lib_alg().local_distributivity_level, ia, ib, ic, raw))
+    raise TypeError(
+        "local_distributivity_level() expects (alg) or (a, b, c, alg), "
+        f"got {len(args)} arguments"
+    )
 
 
 def day_quadruple(a: Any, b: Any, c: Any, d: Any, alg: Any) -> bool:

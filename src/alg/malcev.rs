@@ -3418,7 +3418,10 @@ where
                 if a == b || b == c {
                     continue;
                 }
-                let sub = lattice.sg_from_gens(&[a, b, c]);
+                let generated = lattice
+                    .sg_checked(&[a, b, c])
+                    .map_err(|e| e.to_string())?;
+                let sub = lattice.sg_subalgebra(&generated);
                 let ia = sub.index(a).ok_or_else(|| format!("element {a} missing from generated subalgebra"))?;
                 let ib = sub.index(b).ok_or_else(|| format!("element {b} missing from generated subalgebra"))?;
                 let ic = sub.index(c).ok_or_else(|| format!("element {c} missing from generated subalgebra"))?;

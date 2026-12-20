@@ -416,20 +416,24 @@ fn jonsson_level(algebra: &PyBasicAlgebra) -> PyResult<i32> {
 /// # Returns
 /// The local distributivity level, or -1 if (a,c) is not in the join
 #[pyfunction]
-fn local_distributivity_level(a: usize, b: usize, c: usize, algebra: &PyBasicAlgebra) -> PyResult<i32> {
-    match malcev::local_distributivity_level(a, b, c, &algebra.inner) {
-        Ok(level) => Ok(level),
-        Err(e) => Err(PyValueError::new_err(e)),
-    }
+fn local_distributivity_level(
+    py: Python<'_>,
+    a: usize,
+    b: usize,
+    c: usize,
+    algebra: &PyBasicAlgebra,
+) -> PyResult<i32> {
+    let inner = algebra.inner.clone();
+    run_term_computation(py, move || {
+        malcev::local_distributivity_level(a, b, c, &inner)
+    })
 }
 
 /// Max local distributivity level over the algebra (Java overload on SmallAlgebra).
 #[pyfunction]
-fn local_distributivity_level_alg(algebra: &PyBasicAlgebra) -> PyResult<i32> {
-    match malcev::local_distributivity_level_alg(&algebra.inner) {
-        Ok(level) => Ok(level),
-        Err(e) => Err(PyValueError::new_err(e)),
-    }
+fn local_distributivity_level_alg(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<i32> {
+    let inner = algebra.inner.clone();
+    run_term_computation(py, move || malcev::local_distributivity_level_alg(&inner))
 }
 
 /// Find a Day quadruple in the square of the algebra.
