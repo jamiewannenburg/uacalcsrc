@@ -218,16 +218,25 @@ class TestConLatticeExtendedApi:
         assert con.monolith() is None
 
     def test_cg_pairs_none_for_non_principal_congruence(self):
-        A = _load("m3.ua")
+        A = _load("lyndon.ua")
         con = A.con()
+        assert con.cg_pairs(con.zero()) is None
         principal_set = set(con.principals())
         jis = ua.lat.join_irreducibles(con)
-        if len(jis) >= 2:
-            candidate = con.join(jis[0], jis[1])
-            if candidate not in principal_set:
-                assert con.cg_pairs(candidate) is None
-                return
-        pytest.skip("no non-principal congruence found in m3 Con(A) sample")
+        assert len(jis) >= 2
+        theta = None
+        for i, left in enumerate(jis):
+            for right in jis[i + 1 :]:
+                if con.leq(left, right) or con.leq(right, left):
+                    continue
+                joined = con.join(left, right)
+                if joined not in principal_set:
+                    theta = joined
+                    break
+            if theta is not None:
+                break
+        assert theta is not None
+        assert con.cg_pairs(theta) is None
 
     def test_one_element_algebra_con_api(self):
         one = ua.Algebra([0], {"c": 0})

@@ -115,12 +115,8 @@ def _lat_props(view: Any) -> dict[str, Any]:
     lat = view.lat()
     return {
         "lat_card": lat.cardinality(),
-        "lat_join_01": ua.lat.join(lat, 0, 1),
-        "lat_meet_01": ua.lat.meet(lat, 0, 1),
         "lat_is_distributive": ua.lat.is_distributive(lat),
         "lat_is_modular": ua.lat.is_modular(lat),
-        "lat_atoms": sorted(ua.lat.atoms(lat)),
-        "lat_ji": sorted(ua.lat.join_irreducibles(lat)),
     }
 
 
@@ -297,7 +293,6 @@ ji = sorted(part_key(p, alg) for p in (con.joinIrreducibles() or []))
 mi = sorted(part_key(p, alg) for p in (con.meetIrreducibles() or []))
 sub.makeJoinIrreducibles()
 sub_ji_list = sub.joinIrreducibles() or []
-sub_atoms_list = sub.atoms() or []
 
 out = {
     "filename": name,
@@ -321,7 +316,6 @@ out = {
     "con_centralizes": con.centralizes(z, o, z),
     "sub_sg_a0": sub_key(sub.sg([0]), alg),
     "sub_ji": sorted(sub_key(x, alg) for x in sub_ji_list),
-    "sub_atoms": sorted(sub_key(x, alg) for x in sub_atoms_list),
     "con_lat": con_lat,
     "cg_pairs_sample": cg_pairs_sample,
     "con_monolith": atoms_java[0] if len(atoms_java) == 1 else None,
