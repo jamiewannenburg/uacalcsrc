@@ -13,7 +13,7 @@ import uacalc._bridge as bridge
 from uacalc._bridge import lib_call, translate_lib_exception
 
 
-_PHASE0_SUBMODULES = frozenset({"errors"})
+_ALLOWED_PUBLIC_SUBMODULES = frozenset({"algebra", "errors", "io", "operation"})
 
 
 def _non_private_names(mod) -> set[str]:
@@ -34,7 +34,7 @@ class TestPackageSurface:
 
     def test_no_uacalc_lib_namespace_leak(self):
         public = _non_private_names(uacalc)
-        assert public <= set(uacalc.__all__) | _PHASE0_SUBMODULES
+        assert public <= set(uacalc.__all__) | _ALLOWED_PUBLIC_SUBMODULES
 
     def test_py_typed_marker(self):
         marker = Path(__file__).resolve().parent.parent / "py.typed"
