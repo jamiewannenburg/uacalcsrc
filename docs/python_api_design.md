@@ -28,7 +28,7 @@ This document is the contract for the new Pythonic API. Implementation proceeds 
                     │  python/uacalc/  (this design)      │
                     │  Algebra, Term, limits, ua.lat.*    │
                     └─────────────────┬───────────────────┘
-                                      │ uacalc._bridge
+                                      │ uacalc._bridge (private)
                     ┌─────────────────▼───────────────────┐
                     │  uacalc_lib  (PyO3 / Rust bindings) │
                     └─────────────────┬───────────────────┘
@@ -51,7 +51,7 @@ This document is the contract for the new Pythonic API. Implementation proceeds 
 | **`org.uacalc`** | Package layout and names mirroring `org.uacalc.*` Java classes; parity suite targets this. |
 | **Jython parity** | `tests/parity`, `jython_comparison/`, and `python/uacalc/tests/test_jython_*` — fixed behavioral ground truth. |
 
-**Transition (immediate):** `python/uacalc/__init__.py` no longer does `from uacalc_lib import *`. Legacy code that relied on that re-export should use `import uacalc_lib` explicitly. `org.uacalc` is not deprecated.
+**Transition (immediate):** `python/uacalc/__init__.py` no longer does `from uacalc_lib import *`. Legacy code that relied on that re-export should use `import uacalc_lib` explicitly. `org.uacalc` is not deprecated and keeps its own exception mapping (`OutOfMemoryError`, etc.) for Jython parity.
 
 ---
 
@@ -67,9 +67,9 @@ All public `uacalc` exceptions live in `uacalc.errors` and are re-exported from 
 | `MemoryLimitError` | `LimitError`, `MemoryError` | Memory charging limit |
 | `SizeLimitError` | `LimitError`, `MemoryError` | Element / kept-size limit |
 
-`MemoryLimitError` and `SizeLimitError` subclass `MemoryError` so existing `org.uacalc` patterns such as `except MemoryError:` continue to work when shims are updated to wrap `uacalc` calls.
+`MemoryLimitError` and `SizeLimitError` subclass `MemoryError` so user code can write `except MemoryError:` for cooperative limits. **`org.uacalc` is not switched to `uacalc.errors`** — shims continue to raise Java-named types (`OutOfMemoryError`, etc.) per the parity suite.
 
-`uacalc._bridge.translate_lib_exception` maps exceptions whose message contains `memory limit`, `element limit`, or `time limit` (substring match, same wording as `uacalc_lib/src/resource.rs`). Plain `MemoryError` / `TimeoutError` without those phrases are left unchanged so interpreter OOM and unrelated timeouts are not mislabeled. `ValueError` carrying limit messages is translated the same way. Phase 0 exports `get_lib`, `lib_available`, and `lib_call` as an explicit escape hatch; later phases will route `org.uacalc` shims through the same translator.
+Private `uacalc._bridge.translate_lib_exception` applies only to **`MemoryError`**, **`TimeoutError`**, and **`ValueError`**, checking message substrings in the same order as `limit_string_to_py` in `uacalc_lib/src/resource.rs`: `memory limit` → `element limit` → `time limit`. Other exception types (e.g. `KeyError`, `FileNotFoundError`) are never translated, even if the message contains those words.
 
 ---
 
@@ -82,52 +82,74 @@ Primary typed wrapper around `uacalc_lib.alg.BasicAlgebra` (and related algebra 
 ```python
 import uacalc as ua
 
-# Universe is a sequence of labels (any hashable / comparable labels; stored as indices internally).
+# Universe labels must be unique and hashable (not necessarily ordered or comparable).
 A = ua.Algebra(
     universe=[0, 1, 2],
     ops={
-        "meet": [[0, 0, 0], [0, 1, 1], [0, 1, 2]],  # table: row-major, universe order
-        "join": lambda x, y: max(x, y),
+        "meet": [[0, 0, 0], [0, 1, 1], [0, 1, 2]],  # binary table, row-major, universe order
+        "neg": [0, 2, 1],                            # unary: flat sequence length |A|
+        "zero": 0,                                   # nullary: scalar constant
+        "join": lambda x, y: max(x, y),              # labels in, labels out
     },
-    name="M3",
+    name="C3",
 )
 ```
 
-**Constructor overload:**
+**Constructor:**
 
 ```python
-def Algebra(
-    universe: Sequence[Any],
-    ops: Mapping[str, Callable[..., Any] | Mapping[tuple[Any, ...], Any] | Sequence[Sequence[Any]]]
-        | Sequence[Operation],
-    *,
-    name: str | None = None,
-) -> Algebra: ...
+class Algebra:
+    def __init__(
+        self,
+        universe: Sequence[Any],
+        ops: Mapping[str, Callable[..., Any] | Mapping[tuple[Any, ...], Any] | Any | Sequence[Any]],
+        *,
+        name: str | None = None,
+    ) -> None: ...
 ```
 
 - **`ops` as `dict`:** Values may be:
-  - **Callable** — arity inferred from signature; called with **universe labels** (not raw indices). Arguments and results use the same label type as `universe`; the implementation maps labels to indices once at construction time.
-  - **`dict`** — sparse representation: keys are argument tuples in universe order.
-  - **Table** — nested sequences; indices follow **`universe` order** (same as `.ua` files).
+  - **Callable** — called with **universe labels**; maps labels ↔ indices at construction time.
+  - **`dict`** — sparse representation: keys are argument label tuples.
+  - **Table** — nested sequences for arity ≥ 2; **unary** ops use a **flat** sequence of length `|A|`; **nullary** (constant) ops use a **scalar** value in the universe (or constructible label).
+  - Indices in tables follow **`universe` order** (same as `.ua` files).
 - **`ops` as `list[Operation]`:** Explicit operation objects (see below).
 
-Properties / methods (non-exhaustive; Phase 1+): `.name`, `.universe`, `.cardinality()`, `.arity`, `.__call__` / `.op(name)`, compatibility with `AlgebraIO` round-trips via bridge.
+Universe elements must be **pairwise distinct** and **hashable**. Properties / methods (Phase 1+): `.name`, `.universe`, `.cardinality()`, `.op(name)`, I/O round-trips via bridge.
 
 ### `Operation`
 
 ```python
 class Operation:
     @staticmethod
-    def from_func(name: str, func: Callable[..., Any], arity: int | None = None) -> Operation: ...
+    def from_func(
+        name: str,
+        universe: Sequence[Any],
+        func: Callable[..., Any],
+        *,
+        arity: int | None = None,
+    ) -> Operation: ...
 
     @staticmethod
-    def from_table(name: str, table: Sequence[Sequence[Any]], arity: int | None = None) -> Operation: ...
+    def from_table(
+        name: str,
+        universe: Sequence[Any],
+        table: Sequence[Any],
+        *,
+        arity: int | None = None,
+    ) -> Operation: ...
 
     @staticmethod
-    def from_dict(name: str, mapping: Mapping[tuple[Any, ...], Any], arity: int) -> Operation: ...
+    def from_dict(
+        name: str,
+        universe: Sequence[Any],
+        mapping: Mapping[tuple[Any, ...], Any],
+        *,
+        arity: int,
+    ) -> Operation: ...
 ```
 
-Factories build `uacalc_lib` operations without exposing PyO3 types in user code.
+`universe` (or an explicit `size: int` when labels are `range(n)`) is required so tables and callables align with the parent algebra. **`arity` must be supplied** when it cannot be inferred (builtins like `max`, `*args` callables, or ambiguous tables). Factories build `uacalc_lib` operations without exposing PyO3 types in user code.
 
 ---
 
@@ -143,7 +165,6 @@ ua.quotient(A, congruence) -> Algebra
 ua.reduct(A, ops) -> Algebra
 ua.subdirect_product(A, B, ...) -> Algebra
 ua.homomorphic_image(A, phi, ...) -> Algebra
-# ... plus Java-aligned names where they differ only cosmetically
 ```
 
 **Algebraic operators** (sugar on `Algebra`):
@@ -151,10 +172,10 @@ ua.homomorphic_image(A, phi, ...) -> Algebra
 ```python
 A * B          # ua.product(A, B)
 A ** n         # ua.power(A, n)
-A / theta      # ua.quotient(A, theta)  — theta a congruence or partition-like view
+A / theta      # ua.quotient(A, theta)
 ```
 
-**Convenience methods** on `Algebra` mirror common UACalc entry points (e.g. `.subalgebra(generators)`, `.power(n)`) and delegate to the same implementations as the functions above (no duplicated semantics).
+**Convenience methods** on `Algebra` delegate to the same implementations as the functions above (no duplicated semantics).
 
 ---
 
@@ -163,88 +184,116 @@ A / theta      # ua.quotient(A, theta)  — theta a congruence or partition-like
 ### Subalgebra and congruence lattices as views
 
 ```python
-lat_sub = A.sub()   # -> SubalgebraLattice view (lazy, not a full materialized list)
+lat_sub = A.sub()   # -> SubalgebraLattice view
 lat_con = A.con()   # -> CongruenceLattice view
 ```
-
-Views are lightweight handles on the underlying algebra; expensive work runs only when iterated or when cardinalities / filters are requested.
 
 ### Standalone lattice tools
 
 ```python
 ua.lat.join_irreducibles(L)
 ua.lat.congruence_representatives(A, ...)
-# other lattice helpers that do not belong on Algebra directly
 ```
 
 ### `.lat()` — single lattice `Algebra` representation
 
 ```python
-G = A.sub().lat()   # lattice whose elements are labels for subalgebra lattice elements
-H = A.con().lat()   # same for congruence lattice
+G = A.sub().lat()
+H = A.con().lat()
 ```
 
-`.lat()` produces a plain `Algebra` suitable for lattice-specific methods (`join`, `meet`, drawing hooks) without duplicating API between `.sub()` and `.con()` view types. View objects implement `.lat()`; lattice algorithms live on the converted `Algebra` or under `ua.lat.*`.
+`.lat()` produces a plain `Algebra` whose elements label lattice nodes, so lattice algorithms are not duplicated across `.sub()` and `.con()` view types.
 
 ---
 
 ## Area 4 — Free algebras and limits (4B)
 
+### Free algebra
+
+Matches UACalc: **`FreeAlgebra(SmallAlgebra alg, int num_gens)`** — the free algebra in the variety generated by **`alg`**, with **`num_gens`** generators (not a bare similarity type).
+
+```python
+F = ua.free_algebra(A, num_gens=3)
+```
+
+(`A` may be a `SmallAlgebra` wrapper or coerced from `Algebra`.)
+
 ### Context manager
 
 ```python
 with ua.limits(timeout=30.0, memory_mb=2048, max_size=10_000):
-    F = ua.free_algebra(similarity, generators)
-    card = F.sub().cardinality()
+    card = A.sub().cardinality()
 ```
 
-**Parameters (defaults apply outside the manager too):**
+| Parameter | Maps to Rust / `uacalc_lib` | Meaning |
+|-----------|-----------------------------|---------|
+| `timeout` | `set_time_limit(seconds)` | Wall-clock budget for **each top-level computation** (see below) |
+| `memory_mb` | `set_memory_limit(bytes)` | **Charged** bytes budget (cooperative accounting in the Rust core), **not** process RSS. Values are **mebibytes (MiB)**; documented synonym `MB` in user-facing text when we mean MiB. |
+| `max_size` | `set_element_limit(n)` | Max **kept** elements (closure / lattice nodes) |
 
-| Parameter | Maps to `uacalc_lib` |
-|-----------|----------------------|
-| `timeout` | `set_time_limit(seconds)` |
-| `memory_mb` | `set_memory_limit(bytes)` |
-| `max_size` | `set_element_limit(n)` |
+**Semantics (`ComputationScope::enter` in `src/resource.rs`):** When a top-level guarded computation starts and `scope_depth` is zero, counters (`memory_used`, `element_count`) and the wall-clock **deadline** are **reset**. Each such entry gets a fresh `timeout` (so `timeout=30` is **per call**, not one shared bucket for the whole `with` block unless the implementation explicitly accumulates). Nested scopes share the same budget and do not re-reset. On context-manager **exit**, limit knobs are **restored** to their prior thread-local values (requires limit getters from the Rust side; see Track B / PR #118).
+
+**Outside the context manager:** Unset parameters mean “no limit” for that dimension (same as `None` passed to `set_*_limit` today), unless a caller passes per-call `timeout=` / `memory_mb=` / `max_size=` kwargs on a specific API entry point.
+
+**Cancel:** `uacalc_lib.cancel()` sets the global cooperative flag; polling raises **`KeyboardInterrupt`** with message `computation interrupted` (not `uacalc` limit types).
 
 ### Direct kwargs
 
-Any function that can hit limits accepts optional `timeout=`, `memory_mb=`, `max_size=` and installs thread-local limits for that call via the same helper used by the context manager.
+Functions that run guarded computations accept optional `timeout=`, `memory_mb=`, `max_size=` for that call.
 
 ### Exceptions
 
-Limit violations raise `TimeLimitError`, `MemoryLimitError`, or `SizeLimitError`. Cooperative `cancel()` remains available on the bridge to `uacalc_lib` for advanced use.
+Limit violations from the `uacalc` API raise `TimeLimitError`, `MemoryLimitError`, or `SizeLimitError`.
 
 ---
 
 ## Area 5 — Malcev and expensive derived computations (5A)
 
-Flat namespace:
+Flat namespace **`ua.malcev.*`**, mirroring static methods on **`org.uacalc.alg.Malcev`** (term finders on a `SmallAlgebra`). These are **not** congruence-lattice operators: e.g. **`CongruenceLattice.commutator(S, T)`** remains on the lattice API and returns a **`Partition`**, not a `Term`.
+
+Representative bindings (Java names in snake_case where needed):
 
 ```python
-ua.malcev.commutator(x, y, A, ...)
-ua.malcev.derived_length(A, ...)
-ua.malcev.central_series(A, ...)  # -> list[Term] | None per Java semantics
+ua.malcev.malcev_term(alg) -> Term | None
+ua.malcev.majority_term(alg) -> Term | None
+ua.malcev.minority_term(alg) -> Term | None
+ua.malcev.difference_term(alg) -> Term | None
+ua.malcev.jonsson_terms(alg, ...) -> list[Term] | None
+ua.malcev.gumm_terms(alg, ...) -> list[Term] | None
+ua.malcev.nu_term(alg, arity) -> Term | None
+ua.malcev.sdmeet_terms(alg) -> list[Term] | None
+# ... and other Malcev.java term finders (pixley, semilattice, hagemann_mitschke, weak_majority, ...)
 ```
 
-- Returns mirror Java: `Term`, `list[Term]`, or `None` where appropriate.
-- Share `ua.limits(...)` and per-call limit kwargs with Areas 3–4.
+Return types match Java: `Term`, `list[Term]`, or `None` when no term exists. Share `ua.limits(...)` and per-call limit kwargs with Areas 3–4.
 
 ---
 
 ## Area 6 — Terms, equations, and term handling (6A & 6B)
 
-SciPy / SMT-LIB–inspired symbolic layer; **prefix notation only** (UACalc/Java), no custom infix parser in core.
+SciPy / SMT-LIB–inspired symbolic layer; **prefix notation only** (UACalc/Java).
 
 ```python
 x, y, z = ua.vars("x y z")
-t = ua.Term("mul(add(x, y), z)")   # parsed with UACalc prefix rules
+t = ua.Term("mul(add(x, y), z)")
 eq = ua.Eq(t, ua.Term("x"))
-same = ua.Equation  # alias for Eq
+Equation = Eq  # alias
 ```
 
-- **No predefined op helpers** like `ua.dot` — use algebra operations converted to term operations, or define symbolic operations explicitly.
-- String parsing delegates to existing `uacalc_lib` / Java-aligned parsers (`string_to_term`, etc.).
-- `Term` supports prefix string form for display and `str()` consistent with UACalc.
+- String parsing delegates to Java-aligned parsers (`string_to_term`, etc.).
+- **No predefined op helpers** like `ua.dot`.
+
+### 6B — Symbolic operations and algebra operations
+
+To build terms over an algebra’s signature without hard-coding Python callables:
+
+```python
+f = ua.op("f", 2)          # symbolic operation symbol, arity 2
+ops = A.term_ops()         # mapping name -> symbolic op for each operation of A
+t = ua.Term("f(x, y)", ops=ops)
+```
+
+`A.term_ops()` (or `ua.term_ops(A)`) produces symbols compatible with `Term` construction and evaluation on `A`. Algebra **runtime** operations (tables, `intValueAt`, …) convert to term-level symbols through this layer; users may also define new symbolic ops explicitly with `ua.op(name, arity)`.
 
 ---
 
@@ -252,17 +301,17 @@ same = ua.Equation  # alias for Eq
 
 ```text
 python/uacalc/
-  __init__.py          # public exports, version
+  __init__.py
   errors.py
-  _bridge.py           # uacalc_lib import + exception translation (private)
-  algebra.py           # Phase 1
-  operation.py         # Phase 1
-  constructions.py     # Phase 2
-  lattice.py           # Phase 3 views + .lat()
-  lat/                 # Phase 3 standalone lattice functions
-  limits.py            # Phase 4
-  malcev.py            # Phase 5
-  terms.py             # Phase 5 Term, Eq, vars, parsing
+  _bridge.py           # private
+  algebra.py
+  operation.py
+  constructions.py
+  lattice.py
+  lat/
+  limits.py
+  malcev.py
+  terms.py
   py.typed
 ```
 
@@ -273,13 +322,11 @@ python/uacalc/
 | Phase | Deliverable | Depends on |
 |-------|-------------|------------|
 | **0** | Package skeleton: `errors`, `_bridge`, clean `__init__.py`, `py.typed`, Phase 0 tests; this document | — |
-| **1** | `Algebra`, `Operation`, I/O hooks, basic table/func ops | 0 |
-| **2** | `ua.product`, `ua.power`, quotients, reducts, operators `*`, `**`, `/` | 1 |
+| **1** | `Algebra`, `Operation`, I/O hooks | 0 |
+| **2** | `ua.product`, `ua.power`, quotients, reducts, operators | 1 |
 | **3** | `.sub()`, `.con()`, views, `ua.lat.*`, `.lat()` | 1–2 |
-| **4** | `ua.limits`, free algebras, limit kwargs on lattice/closure entry points | 0–3 |
-| **5** | `Term`, `Eq`, `ua.vars`, `ua.malcev.*` | 1–4 |
-
-Phases are intended to merge as focused PRs; Rust primitives may land in parallel in `uacalc_lib` without changing `org.uacalc` behavior.
+| **4** | `ua.limits`, `free_algebra`, limit kwargs | 0–3 |
+| **5** | `Term`, `Eq`, `ua.vars`, `ua.malcev.*`, `ua.op` / `term_ops` | 1–4 |
 
 ---
 
@@ -288,18 +335,17 @@ Phases are intended to merge as focused PRs; Rust primitives may land in paralle
 | Suite | Purpose |
 |-------|---------|
 | `python/uacalc/tests/test_uacalc_phase0.py` | Package surface, errors, bridge |
-| `python/uacalc/tests/` (existing) | Behavioral tests vs Java wrappers; **must keep passing** |
+| `python/uacalc/tests/` | Behavioral tests vs Java; **must keep passing** |
 | `tests/parity/` | `org.uacalc` shim parity |
-| Jython (`~/jython`, JDK 11) | Golden outputs via `jython_comparison/` |
-
-New `uacalc` API tests should compare against `org.uacalc` or Java CLI where semantics are established, not reinvent expectations.
+| Jython | Golden outputs via `jython_comparison/` |
 
 ---
 
 ## Packaging notes
 
-- **`py.typed`** marks `uacalc` as PEP 561 typed; included in wheels via maturin `python-source = "python"`.
-- Wheel module name remains `uacalc_lib` (extension); pure `uacalc` ships in the same distribution.
+- Wheels ship **`uacalc_lib`** (extension) plus pure packages declared in **`[tool.maturin] python-packages`**: **`uacalc`** (public API) and **`org`** (`org.uacalc` shims for parity installs).
+- **`uacalc/tests`** and **`uacalc/examples`** are excluded from wheels via **`[tool.maturin] exclude`** (they remain in the git tree and sdist for developers).
+- **`uacalc/py.typed`** is included in wheels for PEP 561 typing.
 
 ---
 
@@ -308,16 +354,15 @@ New `uacalc` API tests should compare against `org.uacalc` or Java CLI where sem
 ```python
 import uacalc as ua
 
-x, y = ua.vars("x y")
-L = ua.Algebra(universe=[0, 1, 2, 3], ops={...})
+L = ua.Algebra(universe=[0, 1, 2], ops={...}, name="C3")
 
 with ua.limits(timeout=60, max_size=50_000):
     P = L * L
     n_sub = P.sub().cardinality()
-    comm = ua.malcev.commutator(x, y, P)
+    m = ua.malcev.malcev_term(P.small_algebra())
 
-    G = P.con().lat()
-    print(G.cardinality())
+    theta = P.con()
+    part = theta.commutator(S, T)  # Partition on congruence lattice, not ua.malcev
 ```
 
 ---
@@ -326,5 +371,6 @@ with ua.limits(timeout=60, max_size=50_000):
 
 | Date | Change |
 |------|--------|
-| 2026-12-20 | Initial locked-in areas 1–6, error model, six-phase roadmap, Phase 0 scope |
-| 2026-12-20 | Callable ops use universe labels; limit translation requires message markers |
+| 2026-12-20 | Initial locked-in areas 1–6, six-phase roadmap, Phase 0 scope |
+| 2026-12-20 | Callable ops use universe labels; limit translation message rules |
+| 2026-12-20 | Review fixes: Malcev term API, FreeAlgebra signature, limits scope semantics, wheel excludes, private bridge |

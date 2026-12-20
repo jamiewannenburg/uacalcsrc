@@ -34,6 +34,10 @@ Documentation = "https://uacalc.org"
 module-name = "uacalc_lib"
 python-source = "python"
 python-packages = ["uacalc", "org"]
+exclude = [
+    { path = "uacalc/tests/**", format = "wheel" },
+    { path = "uacalc/examples/**", format = "wheel" },
+]
 manifest-path = "uacalc_lib/Cargo.toml"
 
 [project.optional-dependencies]

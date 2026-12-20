@@ -28,17 +28,24 @@ _MSG_TIME_LIMIT = "time limit"
 
 
 def lib_available() -> bool:
-    """Return whether :mod:`uacalc_lib` can be imported in this environment."""
+    """Return whether the compiled :mod:`uacalc_lib` extension is importable."""
     try:
         _ensure_lib()
         return True
-    except ImportError:
+    except (ImportError, UACalcError):
         return False
 
 
 def get_lib() -> ModuleType:
-    """Return the :mod:`uacalc_lib` module, raising :exc:`ImportError` if missing."""
+    """Return the :mod:`uacalc_lib` module, or raise if the extension is missing."""
     return _ensure_lib()
+
+
+def _is_built_extension(mod: ModuleType) -> bool:
+    """Reject the repo's namespace-package stub (no ``.so``, no ``alg`` submodule)."""
+    if getattr(mod, "__file__", None) is None:
+        return False
+    return hasattr(mod, "alg")
 
 
 def _ensure_lib() -> ModuleType:
@@ -51,27 +58,28 @@ def _ensure_lib() -> ModuleType:
         if exc.name == "uacalc_lib":
             raise ImportError(_LIB_BUILD_HINT) from exc
         raise
-    except ImportError:
-        raise
+    if not _is_built_extension(lib):
+        raise UACalcError(_LIB_BUILD_HINT)
     _LIB = lib
     return _LIB
 
 
 def translate_lib_exception(exc: BaseException) -> BaseException:
-    """Map :mod:`uacalc_lib` limit failures into :mod:`uacalc.errors` types."""
-    if isinstance(exc, (UACalcError, KeyboardInterrupt)):
+    """Map limit failures from :mod:`uacalc_lib` into :mod:`uacalc.errors` types."""
+    if isinstance(exc, UACalcError):
+        return exc
+    if not isinstance(exc, (MemoryError, TimeoutError, ValueError)):
         return exc
 
     msg = str(exc)
     lower = msg.lower()
-
-    if _MSG_TIME_LIMIT in lower:
-        return TimeLimitError(msg)
-    if _MSG_ELEMENT_LIMIT in lower:
-        return SizeLimitError(msg)
+    # Same phrase order as uacalc_lib::limit_string_to_py (resource.rs).
     if _MSG_MEMORY_LIMIT in lower:
         return MemoryLimitError(msg)
-
+    if _MSG_ELEMENT_LIMIT in lower:
+        return SizeLimitError(msg)
+    if _MSG_TIME_LIMIT in lower:
+        return TimeLimitError(msg)
     return exc
 
 
