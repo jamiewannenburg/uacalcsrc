@@ -17,6 +17,10 @@ use std::collections::HashMap;
 use uacalc::alg::{Algebra, SmallAlgebra};
 use uacalc::util::int_array::{IntArray, IntArrayTrait};
 
+fn free_py_err(py: Python<'_>, err: String) -> PyErr {
+    crate::resource::limit_string_to_py(&err, py)
+}
+
 /// Python wrapper for FreeAlgebra
 #[pyclass(skip_from_py_object)]
 pub struct PyFreeAlgebra {
@@ -82,7 +86,7 @@ impl PyFreeAlgebra {
     /// Raises:
     ///     ValueError: If construction fails
     #[new]
-    fn new(base: &PyBasicAlgebra, number_of_gens: i32) -> PyResult<Self> {
+    fn new(py: Python<'_>, base: &PyBasicAlgebra, number_of_gens: i32) -> PyResult<Self> {
         let rust_base =
             Box::new(base.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
 
@@ -91,7 +95,7 @@ impl PyFreeAlgebra {
                 inner,
                 element_map: base.element_map().cloned(),
             }),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
@@ -105,7 +109,12 @@ impl PyFreeAlgebra {
     /// Raises:
     ///     ValueError: If construction fails
     #[staticmethod]
-    fn new_with_name(name: String, base: &PyBasicAlgebra, number_of_gens: i32) -> PyResult<Self> {
+    fn new_with_name(
+        py: Python<'_>,
+        name: String,
+        base: &PyBasicAlgebra,
+        number_of_gens: i32,
+    ) -> PyResult<Self> {
         let rust_base =
             Box::new(base.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
 
@@ -114,7 +123,7 @@ impl PyFreeAlgebra {
                 inner,
                 element_map: base.element_map().cloned(),
             }),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
@@ -131,6 +140,7 @@ impl PyFreeAlgebra {
     ///     ValueError: If construction fails
     #[staticmethod]
     fn new_with_progress(
+        py: Python<'_>,
         base: &PyBasicAlgebra,
         number_of_gens: i32,
         make_universe: bool,
@@ -153,9 +163,14 @@ impl PyFreeAlgebra {
         ) {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
-                element_map: base.element_map().cloned(),
+                // SI-factor coordinates are not elements of the base algebra.
+                element_map: if decompose {
+                    None
+                } else {
+                    base.element_map().cloned()
+                },
             }),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
@@ -170,6 +185,7 @@ impl PyFreeAlgebra {
     ///     ValueError: If construction fails
     #[staticmethod]
     fn new_with_relations(
+        py: Python<'_>,
         base: &PyBasicAlgebra,
         number_of_gens: i32,
         relations: Vec<PyEquation>,
@@ -187,10 +203,18 @@ impl PyFreeAlgebra {
         ) {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
-                element_map: base.element_map().cloned(),
+                // Relations use SI decomposition, so coordinates are factor indices.
+                element_map: None,
             }),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
+    }
+
+    /// Compute the universe of a free algebra built with ``make_universe=False``.
+    fn compute_universe(&mut self, py: Python<'_>) -> PyResult<()> {
+        self.inner
+            .compute_universe_safe()
+            .map_err(|e| free_py_err(py, e))
     }
 
     /// Get the idempotent terms.
@@ -200,7 +224,7 @@ impl PyFreeAlgebra {
     fn get_idempotent_terms(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
         match self.inner.get_idempotent_terms() {
             Ok(terms) => terms.iter().map(|t| term_to_py(py, t.as_ref())).collect(),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
@@ -220,13 +244,14 @@ impl PyFreeAlgebra {
         match self.inner.switch_x_and_y_automorphism() {
             Ok(Some(op)) => Ok(Some(operation_to_py(py, op.as_ref())?)),
             Ok(None) => Ok(None),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
     /// Java `FreeAlgebra(name, alg, n, makeUniverse, thinGens)`.
     #[staticmethod]
     fn new_with_name_thin(
+        py: Python<'_>,
         name: String,
         base: &PyBasicAlgebra,
         number_of_gens: i32,
@@ -246,13 +271,14 @@ impl PyFreeAlgebra {
                 inner,
                 element_map: base.element_map().cloned(),
             }),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
     /// Java `FreeAlgebra(name, prod, gens, univList)`.
     #[staticmethod]
     fn new_from_product(
+        py: Python<'_>,
         name: String,
         prod: &PyBigProductAlgebra,
         generators: Vec<PyIntArray>,
@@ -266,7 +292,7 @@ impl PyFreeAlgebra {
                 inner,
                 element_map: None,
             }),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
@@ -281,6 +307,7 @@ impl PyFreeAlgebra {
     ///     Optional[Equation]: The equation, or None if not found
     #[staticmethod]
     fn find_equation_of_a_not_b(
+        py: Python<'_>,
         a: &PyBasicAlgebra,
         b: &PyBasicAlgebra,
         b_gens: Vec<i32>,
@@ -291,7 +318,7 @@ impl PyFreeAlgebra {
         match uacalc::alg::FreeAlgebra::find_equation_of_a_not_b(a_boxed, b_boxed, b_gens) {
             Ok(Some(eq)) => Ok(Some(PyEquation { inner: eq })),
             Ok(None) => Ok(None),
-            Err(e) => Err(PyValueError::new_err(e)),
+            Err(e) => Err(free_py_err(py, e)),
         }
     }
 
