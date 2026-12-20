@@ -529,7 +529,36 @@ class ConLattice(_LatticeView):
 
     def is_subdirectly_irreducible(self) -> bool:
         """Return whether ``Con(A)`` has a unique atom (a monolith)."""
-        return len(atoms(self)) == 1
+        return self.monolith() is not None
+
+    def monolith(self) -> Congruence | None:
+        """Return the unique atom of ``Con(A)`` if the algebra is subdirectly irreducible."""
+        atom_list = atoms(self)
+        if len(atom_list) == 1:
+            return atom_list[0]
+        return None
+
+    def principals(self) -> tuple[Congruence, ...]:
+        """Distinct principal congruences, sorted by rank (Java ``principals()``)."""
+        raw = self._lib_call(self._lib_lattice().principals)
+        return tuple(self._wrap_lib_element(part) for part in raw)
+
+    def cg_pairs(self, theta: Any) -> tuple[Any, Any] | None:
+        """Return labels ``(a, b)`` with ``Cg(a, b) = theta``, if one exists."""
+        part = _as_lib_partition(self._algebra, theta)
+        pair = self._lib_call(self._lib_lattice().generating_pair, part)
+        if pair is None:
+            return None
+        universe = self._algebra.universe
+        if hasattr(pair, "get"):
+            i, j = int(pair.get(0)), int(pair.get(1))
+        else:
+            i, j = int(pair[0]), int(pair[1])
+        return (universe[i], universe[j])
+
+    def permutability_level(self) -> int:
+        """Congruence-permutability level (Java ``CongruenceLattice``)."""
+        return int(self._lib_call(self._lib_lattice().permutability_level))
 
     def _wrap_lib_element(self, elem: Any) -> Congruence:
         return _congruence_from_partition(self._algebra.universe, elem)
