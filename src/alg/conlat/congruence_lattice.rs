@@ -1027,15 +1027,23 @@ where
     ///
     /// An atom is a minimal non-zero element.
     pub fn make_atoms(&mut self) {
-        // Ensure join irreducibles are computed
+        let _ = self.make_atoms_checked();
+    }
+
+    pub fn make_atoms_checked(&mut self) -> Result<(), crate::resource::UaError> {
         if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
+            self.make_join_irreducibles_checked()?;
         }
-        
-        let jis = self.join_irreducibles.as_ref().unwrap().clone();
+
+        let jis = self
+            .join_irreducibles
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("join irreducibles not available"))?
+            .clone();
         let mut atoms_vec: Vec<Partition> = Vec::new();
-        
+
         for ji in &jis {
+            crate::resource::checkpoint()?;
             let mut is_atom = true;
             for par in &atoms_vec {
                 if par.leq(ji) {
@@ -1047,8 +1055,9 @@ where
                 atoms_vec.push(ji.clone());
             }
         }
-        
+
         self.atoms = Some(atoms_vec);
+        Ok(())
     }
     
     /// Get the atoms of the lattice.
@@ -1057,6 +1066,15 @@ where
             self.make_atoms();
         }
         self.atoms.as_ref().unwrap()
+    }
+
+    pub fn atoms_checked(&mut self) -> Result<&Vec<Partition>, crate::resource::UaError> {
+        if self.atoms.is_none() {
+            self.make_atoms_checked()?;
+        }
+        self.atoms
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("atoms not available"))
     }
     
     /// Compute the meet irreducible congruences.
@@ -1472,27 +1490,37 @@ where
     /// // The decomposition should contain meet irreducible congruences
     /// ```
     pub fn irredundant_meet_decomposition(&mut self) -> Vec<Partition> {
+        self.irredundant_meet_decomposition_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn irredundant_meet_decomposition_checked(
+        &mut self,
+    ) -> Result<Vec<Partition>, crate::resource::UaError> {
         if self.alg_size == 1 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
 
         let mut decomp = Vec::new();
         let mut theta = self.one();
         let zero = self.zero();
-        let atoms = self.atoms().clone();
+        let atoms = self.atoms_checked()?.clone();
         for atom in &atoms {
+            crate::resource::checkpoint()?;
             let Some(mi) = self.find_meet_irred(&zero, atom) else {
                 continue;
             };
             if !theta.leq(&mi) {
-                theta = theta.meet(&mi).unwrap();
+                theta = theta
+                    .meet(&mi)
+                    .map_err(crate::resource::UaError::message)?;
                 decomp.push(mi);
                 if theta == zero {
                     break;
                 }
             }
         }
-        self.make_irredundant_meet(&decomp)
+        Ok(self.make_irredundant_meet(&decomp))
     }
 
     /// Java `makeIrredundantMeet(list)`: drop a factor when the meet of the

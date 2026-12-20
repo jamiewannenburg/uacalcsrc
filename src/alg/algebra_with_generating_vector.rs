@@ -237,18 +237,34 @@ impl AlgebraWithGeneratingVector<i32> {
         vec: &[i32],
         relations: Option<Vec<crate::eq::Equation>>,
     ) -> Vec<Self> {
+        Self::si_decompose_with_relations_checked(alg, vec, relations)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn si_decompose_with_relations_checked(
+        alg: Box<dyn SmallAlgebra<UniverseItem = i32>>,
+        vec: &[i32],
+        relations: Option<Vec<crate::eq::Equation>>,
+    ) -> Result<Vec<Self>, crate::resource::UaError> {
         if let Some(rels) = relations {
             if !rels.is_empty() {
-                return Self::si_decompose_with_equation_relations(alg, vec, rels);
+                return Self::si_decompose_with_equation_relations_checked(alg, vec, rels);
             }
         }
-        Self::si_decompose_core(alg, vec)
+        Self::si_decompose_core_checked(alg, vec)
     }
 
     fn si_decompose_core(
         alg: Box<dyn SmallAlgebra<UniverseItem = i32>>,
         vec: &[i32],
     ) -> Vec<Self> {
+        Self::si_decompose_core_checked(alg, vec).unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    fn si_decompose_core_checked(
+        alg: Box<dyn SmallAlgebra<UniverseItem = i32>>,
+        vec: &[i32],
+    ) -> Result<Vec<Self>, crate::resource::UaError> {
         let indices: Vec<i32> = match vec
             .iter()
             .map(|elem| alg.element_index(elem))
@@ -256,29 +272,29 @@ impl AlgebraWithGeneratingVector<i32> {
         {
             Some(indices) => indices.into_iter().map(|i| i as i32).collect(),
             None => {
-                return vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())];
+                return Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]);
             }
         };
 
         let sub_lat = match SubalgebraLattice::new_safe(alg.clone_box()) {
             Ok(lat) => lat,
             Err(_) => {
-                return vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())];
+                return Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]);
             }
         };
 
-        let subalgebra = sub_lat.sg_from_gens(&indices);
+        let subalgebra = sub_lat.sg_from_gens_checked(&indices)?;
         let sub_alg = Box::new(subalgebra.clone()) as Box<dyn SmallAlgebra<UniverseItem = i32>>;
         let mut con_lat = crate::alg::conlat::CongruenceLattice::new(sub_alg);
 
         // Java returns an empty list when there are no meet-irreducibles
         // (e.g. a 1-element algebra).
-        let decomposition = con_lat.irredundant_meet_decomposition();
+        let decomposition = con_lat.irredundant_meet_decomposition_checked()?;
         if decomposition.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
 
-        let subalgebra_for_index = sub_lat.sg_from_gens(&indices);
+        let subalgebra_for_index = sub_lat.sg_from_gens_checked(&indices)?;
         let index_vec: Vec<usize> = match vec
             .iter()
             .map(|elem| {
@@ -289,13 +305,14 @@ impl AlgebraWithGeneratingVector<i32> {
         {
             Some(indices) => indices,
             None => {
-                return vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())];
+                return Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]);
             }
         };
 
         let mut result = Vec::new();
         for part in decomposition.iter() {
-            let subalgebra_for_quot = sub_lat.sg_from_gens(&indices);
+            crate::resource::checkpoint()?;
+            let subalgebra_for_quot = sub_lat.sg_from_gens_checked(&indices)?;
             let quotient = match QuotientAlgebra::<i32>::new_safe(
                 Box::new(subalgebra_for_quot) as Box<dyn SmallAlgebra<UniverseItem = i32>>,
                 part.clone(),
@@ -329,9 +346,9 @@ impl AlgebraWithGeneratingVector<i32> {
         }
 
         if result.is_empty() {
-            vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]
+            Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())])
         } else {
-            result
+            Ok(result)
         }
     }
 
@@ -344,11 +361,20 @@ impl AlgebraWithGeneratingVector<i32> {
         vec: &[i32],
         relations: Vec<crate::eq::Equation>,
     ) -> Vec<Self> {
+        Self::si_decompose_with_equation_relations_checked(alg, vec, relations)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn si_decompose_with_equation_relations_checked(
+        alg: Box<dyn SmallAlgebra<UniverseItem = i32>>,
+        vec: &[i32],
+        relations: Vec<crate::eq::Equation>,
+    ) -> Result<Vec<Self>, crate::resource::UaError> {
         use crate::alg::conlat::CongruenceLattice;
         use std::collections::HashMap;
 
         if relations.is_empty() {
-            return Self::si_decompose(alg, vec);
+            return Self::si_decompose_with_relations_checked(alg, vec, None);
         }
 
         let indices: Vec<i32> = match vec
@@ -358,18 +384,18 @@ impl AlgebraWithGeneratingVector<i32> {
         {
             Some(indices) => indices.into_iter().map(|i| i as i32).collect(),
             None => {
-                return vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())];
+                return Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]);
             }
         };
 
         let sub_lat = match SubalgebraLattice::new_safe(alg.clone_box()) {
             Ok(lat) => lat,
             Err(_) => {
-                return vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())];
+                return Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]);
             }
         };
 
-        let subalgebra = sub_lat.sg_from_gens(&indices);
+        let subalgebra = sub_lat.sg_from_gens_checked(&indices)?;
         let index_vec: Vec<usize> = match vec
             .iter()
             .map(|elem| {
@@ -380,7 +406,7 @@ impl AlgebraWithGeneratingVector<i32> {
         {
             Some(v) => v,
             None => {
-                return vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())];
+                return Ok(vec![AlgebraWithGeneratingVector::new(alg, vec.to_vec())]);
             }
         };
 
@@ -392,7 +418,7 @@ impl AlgebraWithGeneratingVector<i32> {
             }
         }
 
-        let sub_for_eval = sub_lat.sg_from_gens(&indices);
+        let sub_for_eval = sub_lat.sg_from_gens_checked(&indices)?;
         let mut con_lat = CongruenceLattice::new(
             Box::new(sub_for_eval.clone()) as Box<dyn SmallAlgebra<UniverseItem = i32>>,
         );
@@ -413,13 +439,13 @@ impl AlgebraWithGeneratingVector<i32> {
             }
         }
 
-        let sub_for_quot = sub_lat.sg_from_gens(&indices);
+        let sub_for_quot = sub_lat.sg_from_gens_checked(&indices)?;
         let quotient = match QuotientAlgebra::<i32>::new_safe(
             Box::new(sub_for_quot) as Box<dyn SmallAlgebra<UniverseItem = i32>>,
             gamma.clone(),
         ) {
             Ok(q) => q,
-            Err(_) => return Self::si_decompose(alg, vec),
+            Err(_) => return Self::si_decompose_with_relations_checked(alg, vec, None),
         };
 
         let mut v = Vec::with_capacity(index_vec.len());
@@ -427,15 +453,15 @@ impl AlgebraWithGeneratingVector<i32> {
             let rep = gamma.representative(idx);
             match quotient.representative_index(rep) {
                 Ok(qidx) => v.push(qidx as i32),
-                Err(_) => return Self::si_decompose(alg, vec),
+                Err(_) => return Self::si_decompose_with_relations_checked(alg, vec, None),
             }
         }
 
         let basic = match flatten_quotient_algebra_to_basic(&quotient) {
             Ok(basic) => basic,
-            Err(_) => return Self::si_decompose(alg, vec),
+            Err(_) => return Self::si_decompose_with_relations_checked(alg, vec, None),
         };
-        Self::si_decompose(Box::new(basic), &v)
+        Self::si_decompose_with_relations_checked(Box::new(basic), &v, None)
     }
 }
 

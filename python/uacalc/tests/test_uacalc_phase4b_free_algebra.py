@@ -181,19 +181,55 @@ class TestConstructionAndParity:
         assert deferred.terms() == default.terms()
         assert (deferred * deferred).cardinality() == default.cardinality() ** 2
 
-    def test_find_equation_matches_lib(self):
+    def test_find_equation_c2_not_c3(self):
         c2 = _load("cyclic2.ua")
         c3 = _load("cyclic3.ua")
-        lib_eq = uacalc_lib.alg.FreeAlgebra.find_equation_of_a_not_b(
-            c2.small_algebra(), c3.small_algebra(), [0, 1, 2]
+        eq = ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2])
+        assert eq is not None
+        assert isinstance(eq, ua.Eq)
+        assert str(eq.lhs) == "+(x,x)"
+        assert str(eq.rhs) == "+(y,y)"
+        assert c2.satisfies(eq) is True
+        assert c3.satisfies(eq) is False
+
+    def test_find_equation_c3_not_c2(self):
+        c2 = _load("cyclic2.ua")
+        c3 = _load("cyclic3.ua")
+        eq = ua.find_equation_of_a_not_b(c3, c2, [0, 1])
+        assert eq is not None
+        assert isinstance(eq, ua.Eq)
+        assert str(eq.lhs) == "+(x,+(x,x))"
+        assert str(eq.rhs) == "+(y,+(y,y))"
+        assert c3.satisfies(eq) is True
+        assert c2.satisfies(eq) is False
+
+    def test_n1_and_trivial_algebras(self):
+        c2 = _load("cyclic2.ua")
+        f1 = ua.free_algebra(c2, 1)
+        assert f1.cardinality() == 2
+        assert tuple(str(var) for var in f1.variables()) == ("x",)
+
+        one = ua.Algebra([0], {}, name="One")
+        f_one = ua.free_algebra(one, 2)
+        assert f_one.cardinality() == 1
+
+        empty = ua.Algebra([0, 1], {}, name="EmptySig")
+        f_empty = ua.free_algebra(empty, 2)
+        assert f_empty.cardinality() == 2
+        assert len(f_empty.generators) == 2
+
+    def test_relations_build_presented_algebra(self):
+        c2 = _load("cyclic2.ua")
+        plus = c2.term_ops()["+"]
+        x, y = ua.vars("x y")
+        eq = ua.Eq(plus(x, x), plus(y, y))
+        presented = ua.free_algebra(c2, 2, relations=[eq])
+        presented_str = ua.free_algebra(
+            _load("n5.ua"), 2, relations=["join(x,y) = join(y,x)"]
         )
-        got = ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2])
-        if lib_eq is None:
-            assert got is None
-        else:
-            assert isinstance(got, ua.Eq)
-            assert str(got.lhs) == str(lib_eq.left_side())
-            assert str(got.rhs) == str(lib_eq.right_side())
+        assert presented.cardinality() >= 1
+        assert presented.cardinality() <= ua.free_algebra(c2, 2).cardinality()
+        assert presented_str.cardinality() >= 1
 
 
 class TestLimits:
@@ -222,6 +258,45 @@ class TestLimits:
         with pytest.raises(ua.SizeLimitError, match="element limit"):
             ua.free_algebra(m3, 3, max_size=5)
         assert ua.free_algebra(m3, 3, max_size=10_000).cardinality() == 28
+
+    def test_decompose_limits_raise_clean_errors(self):
+        m3 = _load("m3.ua")
+        with ua.limits(timeout=0):
+            with pytest.raises(ua.TimeLimitError, match="time limit"):
+                ua.free_algebra(m3, 2, decompose=True)
+        with ua.limits(memory_mb=0):
+            with pytest.raises(ua.MemoryLimitError, match="memory limit"):
+                ua.free_algebra(m3, 2, decompose=True)
+        with ua.limits(max_size=1):
+            with pytest.raises(ua.SizeLimitError, match="element limit"):
+                ua.free_algebra(m3, 2, decompose=True)
+        assert ua.free_algebra(m3, 2, decompose=True).cardinality() == 4
+
+    def test_deferred_per_call_max_size_is_honored(self):
+        m3 = _load("m3.ua")
+        deferred = ua.free_algebra(m3, 3, make_universe=False, max_size=5)
+        with pytest.raises(ua.SizeLimitError, match="element limit"):
+            deferred.cardinality()
+        unlimited = ua.free_algebra(m3, 3, make_universe=False)
+        assert unlimited.cardinality() == 28
+
+    def test_find_equation_limits_raise_clean_errors(self):
+        c2 = _load("cyclic2.ua")
+        c3 = _load("cyclic3.ua")
+        with ua.limits(timeout=0):
+            with pytest.raises(ua.TimeLimitError, match="time limit"):
+                ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2])
+        with ua.limits(memory_mb=0):
+            with pytest.raises(ua.MemoryLimitError, match="memory limit"):
+                ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2])
+        with ua.limits(max_size=1):
+            with pytest.raises(ua.SizeLimitError, match="element limit"):
+                ua.find_equation_of_a_not_b(c2, c3, [0, 1, 2])
+
+    def test_generator_power_overflow_is_size_limit(self):
+        c2 = _load("cyclic2.ua")
+        with pytest.raises(ua.SizeLimitError, match="element limit|size limit"):
+            ua.free_algebra(c2, 31)
 
     def test_lib_free_algebra_maps_limit_errors(self):
         m3 = _load("m3.ua")
