@@ -20,6 +20,7 @@ _ALLOWED_PUBLIC_SUBMODULES = frozenset(
         "errors",
         "free",
         "io",
+        "lat",
         "limits",
         "malcev",
         "operation",
