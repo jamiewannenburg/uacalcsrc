@@ -96,7 +96,12 @@ def _time_limit_error(msg: str, current: Any, limit: Any) -> TimeLimitError:
 
 
 def translate_lib_exception(exc: BaseException) -> BaseException:
-    """Map limit failures from :mod:`uacalc_lib` into :mod:`uacalc.errors` types."""
+    """Map limit failures from :mod:`uacalc_lib` into :mod:`uacalc.errors` types.
+
+    Only ``ResourceLimitError`` and the exact builtin types ``MemoryError``,
+    ``TimeoutError``, and ``ValueError`` are candidates. Subclasses used by
+    :mod:`org.uacalc` (for example ``OutOfMemoryError``) are left unchanged.
+    """
     if isinstance(exc, UACalcError):
         return exc
 
@@ -115,7 +120,8 @@ def translate_lib_exception(exc: BaseException) -> BaseException:
             return _size_limit_error(msg, current, limit)
         return exc
 
-    if not isinstance(exc, (MemoryError, TimeoutError, ValueError)):
+    # Exact builtins only: org.uacalc.OutOfMemoryError subclasses MemoryError.
+    if type(exc) not in (MemoryError, TimeoutError, ValueError):
         return exc
 
     msg = str(exc)

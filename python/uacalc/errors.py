@@ -12,6 +12,7 @@ class UACalcError(Exception):
 class LimitError(UACalcError):
     """Resource limit exceeded during a :mod:`uacalc` computation."""
 
+    default_kind: str | None = None
     kind: str | None
     current: Any
     limit: Any
@@ -25,7 +26,7 @@ class LimitError(UACalcError):
         limit: Any = None,
     ) -> None:
         super().__init__(message)
-        self.kind = kind
+        self.kind = self.default_kind if kind is None else kind
         self.current = current
         self.limit = limit
 
@@ -33,40 +34,16 @@ class LimitError(UACalcError):
 class TimeLimitError(LimitError, TimeoutError):
     """Wall-clock time budget exceeded."""
 
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        kind: str | None = "time",
-        current: Any = None,
-        limit: Any = None,
-    ) -> None:
-        LimitError.__init__(self, message, kind=kind, current=current, limit=limit)
+    default_kind = "time"
 
 
 class MemoryLimitError(LimitError, MemoryError):
     """Allocated/charged memory budget exceeded."""
 
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        kind: str | None = "memory",
-        current: Any = None,
-        limit: Any = None,
-    ) -> None:
-        LimitError.__init__(self, message, kind=kind, current=current, limit=limit)
+    default_kind = "memory"
 
 
 class SizeLimitError(LimitError, MemoryError):
     """Kept-element (closure / lattice size) budget exceeded."""
 
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        kind: str | None = "element",
-        current: Any = None,
-        limit: Any = None,
-    ) -> None:
-        LimitError.__init__(self, message, kind=kind, current=current, limit=limit)
+    default_kind = "element"

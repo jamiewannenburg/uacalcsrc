@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -22,7 +24,10 @@ LYNDON_PATH = REPO_ROOT / "resources" / "algebras" / "lyndon.ua"
 
 # 600^2 * 4 bytes = 1_440_000 > 1 MiB charged by alloc_i32_table.
 _OVER_1MIB_N = 600
-_OVER_1MIB_TABLE = [0] * (_OVER_1MIB_N * _OVER_1MIB_N)
+
+
+def _over_1mib_table() -> list[int]:
+    return [0] * (_OVER_1MIB_N * _OVER_1MIB_N)
 
 
 def _m4_lib():
@@ -44,12 +49,15 @@ def _current_limits():
 def _run_isolated(script: str) -> None:
     """Run native uacalc_lib checks without org.uacalc method wrappers."""
     env = {**os.environ, "UACALC_REPO": str(REPO_ROOT)}
-    subprocess.run(
+    proc = subprocess.run(
         [sys.executable, "-c", script],
-        check=True,
+        check=False,
+        capture_output=True,
+        text=True,
         env=env,
         cwd=str(REPO_ROOT),
     )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 @pytest.fixture(autouse=True)
@@ -67,6 +75,16 @@ class TestPackageSurface:
         assert ua.limits is not None
         assert "limits" in ua.__all__
         assert callable(ua.limits)
+        assert isinstance(ua.limits, ModuleType)
+
+    def test_import_limits_module(self):
+        module = importlib.import_module("uacalc.limits")
+        assert isinstance(module, ModuleType)
+        assert module is ua.limits
+        assert callable(module.limits)
+        assert callable(module.cancel)
+        assert callable(module.clear_cancel)
+        assert callable(module.checkpoint)
 
     def test_limit_errors_exported(self):
         assert ua.MemoryLimitError is MemoryLimitError
@@ -102,7 +120,9 @@ class TestArgumentValidation:
             {"timeout": -1},
             {"timeout": float("nan")},
             {"timeout": float("inf")},
+            {"timeout": 1e20},
             {"memory_mb": -1},
+            {"memory_mb": (1 << 64)},
             {"max_size": -1},
         ],
     )
@@ -130,6 +150,12 @@ class TestArgumentValidation:
             assert uacalc_lib.get_time_limit() == 0
             assert uacalc_lib.get_memory_limit() == 0
             assert uacalc_lib.get_element_limit() == 0
+
+    def test_invalid_construct_does_not_change_limits(self):
+        uacalc_lib.set_memory_limit(2048)
+        with pytest.raises(ValueError):
+            ua.limits(memory_mb=1, timeout=1e20)
+        assert uacalc_lib.get_memory_limit() == 2048
 
 
 class TestContextManager:
@@ -200,9 +226,48 @@ class TestContextManager:
             assert uacalc_lib.get_element_limit() == 15
         assert uacalc_lib.get_element_limit() == 40
 
+    def test_failed_enter_restores_previous_limits(self, monkeypatch: pytest.MonkeyPatch):
+        uacalc_lib.set_memory_limit(4096)
+        uacalc_lib.set_element_limit(11)
+
+        def boom(_limit=None):
+            raise KeyboardInterrupt("stop during enter")
+
+        monkeypatch.setattr(uacalc_lib, "set_element_limit", boom)
+        with pytest.raises(KeyboardInterrupt, match="stop during enter"):
+            with ua.limits(memory_mb=1, max_size=3):
+                raise AssertionError("body should not run")
+        monkeypatch.undo()
+        assert uacalc_lib.get_memory_limit() == 4096
+        assert uacalc_lib.get_element_limit() == 11
+
+    def test_limits_are_thread_local(self):
+        seen: dict = {}
+
+        def worker() -> None:
+            seen["before"] = _current_limits()
+            with ua.limits(max_size=3, memory_mb=1):
+                seen["inside"] = (
+                    uacalc_lib.get_memory_limit(),
+                    uacalc_lib.get_element_limit(),
+                )
+            seen["after"] = _current_limits()
+
+        with ua.limits(max_size=9):
+            thread = threading.Thread(target=worker)
+            thread.start()
+            thread.join(timeout=10.0)
+            assert not thread.is_alive()
+            assert uacalc_lib.get_element_limit() == 9
+        assert seen["before"] == (None, None, None)
+        assert seen["inside"] == (1 * 1024 * 1024, 3)
+        assert seen["after"] == (None, None, None)
+        assert _current_limits() == (None, None, None)
+
 
 class TestLibEnforcement:
     def test_memory_limit_raises_memory_limit_error(self):
+        table = _over_1mib_table()
         with ua.limits(memory_mb=1):
             with pytest.raises(MemoryLimitError, match="memory limit") as err:
                 lib_call(
@@ -210,7 +275,7 @@ class TestLibEnforcement:
                     "f",
                     2,
                     _OVER_1MIB_N,
-                    _OVER_1MIB_TABLE,
+                    table,
                 )
         caught = err.value
         assert isinstance(caught, MemoryError)
@@ -248,12 +313,17 @@ assert len(sub.universe()) == 31
 """
         )
 
-    def test_org_wrapped_universe_still_maps_to_size_limit_error(self):
-        import org.uacalc.alg.sublat  # noqa: F401  # install SubalgebraLattice wrappers
+    def test_org_wrapped_universe_keeps_out_of_memory_error(self):
+        from org.uacalc._exceptions import OutOfMemoryError
+        import org.uacalc.alg.sublat  # noqa: F401
 
         sub = _m4_lib().sub()
         with ua.limits(max_size=4):
-            with pytest.raises(SizeLimitError, match="element limit"):
+            with pytest.raises(OutOfMemoryError, match="element limit") as err:
+                sub.universe()
+            translated = translate_lib_exception(err.value)
+            assert translated is err.value
+            with pytest.raises(OutOfMemoryError, match="element limit"):
                 lib_call(sub.universe)
 
     def test_time_limit_raises_time_limit_error(self):
@@ -272,18 +342,24 @@ assert len(sub.universe()) == 31
     def test_cancel_raises_keyboard_interrupt(self):
         closer = _heavy_closer()
         uacalc_lib.clear_cancel()
-        uacalc_lib.cancel()
+        ua.limits.cancel()
         with ua.limits(timeout=30, max_size=10_000):
             with pytest.raises(KeyboardInterrupt, match="computation interrupted"):
                 lib_call(closer.sg_close_power)
-        uacalc_lib.clear_cancel()
+        ua.limits.clear_cancel()
         translated = translate_lib_exception(KeyboardInterrupt("computation interrupted"))
         assert type(translated) is KeyboardInterrupt
+
+    def test_checkpoint_translates_time_limit(self):
+        with ua.limits(timeout=0):
+            with pytest.raises(TimeLimitError, match="time limit"):
+                for _ in range(256):
+                    ua.limits.checkpoint()
 
     def test_cancel_from_other_thread(self):
         uacalc_lib.clear_cancel()
         started = threading.Event()
-        outcome: dict = {"exc": None}
+        outcome: dict = {"exc": None, "after": None}
 
         def run() -> None:
             started.set()
@@ -295,16 +371,19 @@ assert len(sub.universe()) == 31
                         worker.sg_close_power()
             except KeyboardInterrupt as exc:
                 outcome["exc"] = exc
+            finally:
+                outcome["after"] = _current_limits()
 
         thread = threading.Thread(target=run, name="limits-cancel")
         thread.start()
         assert started.wait(timeout=30.0)
         time.sleep(0.15)
-        uacalc_lib.cancel()
+        ua.limits.cancel()
         thread.join(timeout=10.0)
         assert not thread.is_alive()
         assert isinstance(outcome["exc"], KeyboardInterrupt)
-        uacalc_lib.clear_cancel()
+        assert outcome["after"] == (None, None, None)
+        ua.limits.clear_cancel()
         assert _current_limits() == (None, None, None)
 
 
@@ -345,6 +424,8 @@ else:
         )
 
     def test_unrelated_exceptions_are_not_translated(self):
+        from org.uacalc._exceptions import OutOfMemoryError
+
         for exc in (
             KeyError("memory limit"),
             FileNotFoundError("element limit.ua"),
@@ -352,6 +433,8 @@ else:
             MemoryError("cannot allocate memory"),
             TimeoutError("socket timed out"),
             ValueError("bad equation"),
+            OutOfMemoryError("memory limit exceeded: used 1, limit 0"),
+            OutOfMemoryError("element limit exceeded: kept 5, limit 4"),
         ):
             assert translate_lib_exception(exc) is exc
 
@@ -372,11 +455,10 @@ class TestOrgUacalcCompatibility:
         from org.uacalc._exceptions import OutOfMemoryError
         from org.uacalc.alg.op import Operations
 
+        table = _over_1mib_table()
         with ua.limits(memory_mb=1):
             with pytest.raises(OutOfMemoryError):
-                Operations.makeIntOperation(
-                    "g", 2, _OVER_1MIB_N, _OVER_1MIB_TABLE
-                )
+                Operations.makeIntOperation("g", 2, _OVER_1MIB_N, table)
 
     def test_org_closer_cancel_still_returns_none(self):
         from org.uacalc.alg import BigProductAlgebra, Closer
