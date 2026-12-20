@@ -5,17 +5,20 @@
 
 use pyo3::prelude::*;
 use pyo3::conversion::IntoPyObjectExt;
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::types::PyAny;
 use pyo3::Bound;
 use std::collections::BTreeSet;
 use crate::alg::PyBasicAlgebra;
 use crate::alg::algebra_extract::{extract_basic_algebra, extract_boxed_small_algebra};
-use crate::alg::malcev_term_py::{optional_term_list_to_py, optional_term_to_py};
+use crate::alg::convert::{
+    extract_int_array, extract_int_arrays, optional_term_list_to_py, optional_term_to_py,
+    run_term_computation,
+};
 use crate::util::PyIntArray;
 use uacalc::alg::malcev;
 use uacalc::resource::UaError;
-use uacalc::util::int_array::IntArray;
+use uacalc::util::int_array::{IntArray, IntArrayTrait};
 
 /// Python module for Malcev functions.
 ///
@@ -94,7 +97,8 @@ fn btree_set_to_py(py: Python<'_>, set: BTreeSet<i32>) -> PyResult<Py<PyAny>> {
 /// The Malcev term if one exists, None otherwise
 #[pyfunction]
 fn malcev_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::malcev_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::malcev_term(&inner))
 }
 
 /// Find a majority term for the algebra.
@@ -103,10 +107,11 @@ fn malcev_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<P
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The majority term as a string if one exists, None otherwise
+/// The majority term if one exists, None otherwise
 #[pyfunction]
 fn majority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::majority_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::majority_term(&inner))
 }
 
 /// Find a minority term for the algebra.
@@ -115,10 +120,11 @@ fn majority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The minority term as a string if one exists, None otherwise
+/// The minority term if one exists, None otherwise
 #[pyfunction]
 fn minority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::minority_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::minority_term(&inner))
 }
 
 /// Find a Pixley term for the algebra.
@@ -127,10 +133,11 @@ fn minority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The Pixley term as a string if one exists, None otherwise
+/// The Pixley term if one exists, None otherwise
 #[pyfunction]
 fn pixley_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::pixley_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::pixley_term(&inner))
 }
 
 /// Find a near unanimity term of the given arity.
@@ -140,10 +147,11 @@ fn pixley_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<P
 /// * `arity` - The arity of the NU term
 ///
 /// # Returns
-/// The NU term as a string if one exists, None otherwise
+/// The NU term if one exists, None otherwise
 #[pyfunction]
 fn nu_term(py: Python<'_>, algebra: &PyBasicAlgebra, arity: usize) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::nu_term(&algebra.inner, arity))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::nu_term(&inner, arity))
 }
 
 /// Test if an idempotent algebra has an NU term of the given arity.
@@ -172,7 +180,8 @@ fn nu_term_idempotent(algebra: &PyBasicAlgebra, arity: usize) -> PyResult<bool> 
 /// The weak NU term if one exists, None otherwise
 #[pyfunction]
 fn weak_nu_term(py: Python<'_>, algebra: &PyBasicAlgebra, arity: usize) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::weak_nu_term(&algebra.inner, arity))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::weak_nu_term(&inner, arity))
 }
 
 /// Find a weak majority term for the algebra.
@@ -181,10 +190,11 @@ fn weak_nu_term(py: Python<'_>, algebra: &PyBasicAlgebra, arity: usize) -> PyRes
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The weak majority term as a string if one exists, None otherwise
+/// The weak majority term if one exists, None otherwise
 #[pyfunction]
 fn weak_majority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::weak_majority_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::weak_majority_term(&inner))
 }
 
 /// Find a semilattice term for the algebra.
@@ -193,10 +203,11 @@ fn weak_majority_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Opti
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The semilattice term as a string if one exists, None otherwise
+/// The semilattice term if one exists, None otherwise
 #[pyfunction]
 fn semilattice_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::semilattice_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::semilattice_term(&inner))
 }
 
 /// Find a difference term for the algebra.
@@ -208,7 +219,8 @@ fn semilattice_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option
 /// The difference term if one exists, None otherwise
 #[pyfunction]
 fn difference_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::difference_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::difference_term(&inner))
 }
 
 /// Find Jonsson terms for the algebra.
@@ -217,10 +229,11 @@ fn difference_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// List of Jonsson terms as strings if they exist, None otherwise
+/// List of Jonsson terms if they exist, None otherwise
 #[pyfunction]
 fn jonsson_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
-    optional_term_list_to_py(py, malcev::jonsson_terms(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_list_to_py(py, move || malcev::jonsson_terms(&inner))
 }
 
 /// Find Hagemann-Mitschke terms for the algebra.
@@ -229,10 +242,11 @@ fn jonsson_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Ve
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// List of Hagemann-Mitschke terms as strings if they exist, None otherwise
+/// List of Hagemann-Mitschke terms if they exist, None otherwise
 #[pyfunction]
 fn hagemann_mitschke_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
-    optional_term_list_to_py(py, malcev::hagemann_mitschke_terms(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_list_to_py(py, move || malcev::hagemann_mitschke_terms(&inner))
 }
 
 /// Find Gumm terms for the algebra.
@@ -244,7 +258,8 @@ fn hagemann_mitschke_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult
 /// List of Gumm terms if they exist, None otherwise
 #[pyfunction]
 fn gumm_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
-    optional_term_list_to_py(py, malcev::gumm_terms(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_list_to_py(py, move || malcev::gumm_terms(&inner))
 }
 
 /// Get a join term (Kearnes-Kiss) for the algebra.
@@ -253,10 +268,11 @@ fn gumm_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<P
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The join term as a string if one exists, None otherwise
+/// The join term if one exists, None otherwise
 #[pyfunction]
 fn join_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::join_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::join_term(&inner))
 }
 
 /// Find SD-meet terms for the algebra.
@@ -268,7 +284,8 @@ fn join_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyA
 /// List of SD-meet terms if they exist, None otherwise
 #[pyfunction]
 fn sd_meet_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
-    optional_term_list_to_py(py, malcev::sd_meet_terms(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_list_to_py(py, move || malcev::sd_meet_terms(&inner))
 }
 
 /// Find SD terms for the algebra.
@@ -277,10 +294,11 @@ fn sd_meet_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Ve
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// List of SD terms as strings if they exist, None otherwise
+/// List of SD terms if they exist, None otherwise
 #[pyfunction]
 fn sd_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
-    optional_term_list_to_py(py, malcev::sd_terms(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_list_to_py(py, move || malcev::sd_terms(&inner))
 }
 
 /// Find the Markovic-McKenzie-Siggers-Taylor term for the algebra.
@@ -289,10 +307,11 @@ fn sd_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// The MMST term as a string if one exists, None otherwise
+/// The MMST term if one exists, None otherwise
 #[pyfunction]
 fn markovic_mckenzie_siggers_taylor_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::markovic_mckenzie_siggers_taylor_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::markovic_mckenzie_siggers_taylor_term(&inner))
 }
 
 /// Find a weak 3-edge term for the algebra.
@@ -304,7 +323,8 @@ fn markovic_mckenzie_siggers_taylor_term(py: Python<'_>, algebra: &PyBasicAlgebr
 /// The weak 3-edge term if one exists, None otherwise
 #[pyfunction]
 fn weak_3_edge_term(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::weak_3_edge_term(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::weak_3_edge_term(&inner))
 }
 
 /// Test if an idempotent algebra is congruence distributive.
@@ -430,6 +450,7 @@ fn sd_meet_idempotent(algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<usize>>> 
 /// True if a Day quadruple exists, False otherwise
 #[pyfunction]
 fn day_quadruple(
+    py: Python<'_>,
     a: usize,
     b: usize,
     c: usize,
@@ -438,30 +459,53 @@ fn day_quadruple(
 ) -> PyResult<bool> {
     use uacalc::alg::conlat::CongruenceLattice;
     let alg_box = extract_boxed_small_algebra(algebra)?;
-    let mut con_lat = CongruenceLattice::new(alg_box);
-    malcev::day_quadruple(a, b, c, d, &mut con_lat).map_err(PyValueError::new_err)
+    let n = alg_box.cardinality() as usize;
+    for (label, idx) in [("a", a), ("b", b), ("c", c), ("d", d)] {
+        if idx >= n {
+            return Err(PyIndexError::new_err(format!(
+                "{label}={idx} out of range for algebra of size {n}"
+            )));
+        }
+    }
+    run_term_computation(py, move || {
+        let mut con_lat = CongruenceLattice::new(alg_box);
+        malcev::day_quadruple(a, b, c, d, &mut con_lat)
+    })
+}
+
+fn validate_sd_rows(sub: &[IntArray]) -> PyResult<()> {
+    for (i, row) in sub.iter().enumerate() {
+        if row.universe_size() < 3 {
+            return Err(PyValueError::new_err(format!(
+                "sd_path row {i} has length {} but each generator needs at least 3 coordinates",
+                row.universe_size()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Java ``Malcev.sdPath``: shortest path from ``g0`` to ``g2`` in an SD subalgebra.
 #[pyfunction]
 fn sd_path(
-    subalg: Vec<Vec<i32>>,
-    g0: Vec<i32>,
-    g2: Vec<i32>,
+    py: Python<'_>,
+    subalg: &Bound<'_, PyAny>,
+    g0: &Bound<'_, PyAny>,
+    g2: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Vec<PyIntArray>>> {
-    let sub: PyResult<Vec<IntArray>> = subalg
-        .into_iter()
-        .map(|row| IntArray::from_array(row).map_err(PyValueError::new_err))
-        .collect();
-    let g0 = IntArray::from_array(g0).map_err(PyValueError::new_err)?;
-    let g2 = IntArray::from_array(g2).map_err(PyValueError::new_err)?;
-    Ok(
-        malcev::sd_path_pub(sub?, g0, g2).map(|path| {
-            path.into_iter()
-                .map(|ia| PyIntArray { inner: ia })
-                .collect()
-        }),
-    )
+    let sub = extract_int_arrays(subalg)?;
+    validate_sd_rows(&sub)?;
+    let g0 = extract_int_array(g0)?;
+    let g2 = extract_int_array(g2)?;
+    let path = py.detach(move || {
+        let _resource = crate::worker_limits::AllowThreadsResourceGuard::enter();
+        malcev::sd_path(&sub, &g0, &g2)
+    });
+    Ok(path.map(|rows| {
+        rows.into_iter()
+            .map(|ia| PyIntArray { inner: ia })
+            .collect()
+    }))
 }
 
 /// Test if the algebra admits a cyclic term of the given arity.
@@ -493,10 +537,11 @@ fn cyclic_term_idempotent(algebra: &PyBasicAlgebra, arity: usize) -> PyResult<bo
 /// * `algebra` - The algebra to check (BasicAlgebra)
 ///
 /// # Returns
-/// List of primality terms as strings if they exist, None otherwise
+/// List of primality terms if they exist, None otherwise
 #[pyfunction]
 fn primality_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<Py<PyAny>>>> {
-    optional_term_list_to_py(py, malcev::primality_terms(&algebra.inner))
+    let inner = algebra.inner.clone();
+    optional_term_list_to_py(py, move || malcev::primality_terms(&inner))
 }
 
 /// Find a k-edge term for the algebra.
@@ -506,10 +551,11 @@ fn primality_terms(py: Python<'_>, algebra: &PyBasicAlgebra) -> PyResult<Option<
 /// * `k` - The parameter k (edge term will have arity k+1)
 ///
 /// # Returns
-/// The k-edge term as a string if one exists, None otherwise
+/// The k-edge term if one exists, None otherwise
 #[pyfunction]
 fn fixed_k_edge_term(py: Python<'_>, algebra: &PyBasicAlgebra, k: usize) -> PyResult<Option<Py<PyAny>>> {
-    optional_term_to_py(py, malcev::fixed_k_edge_term(&algebra.inner, k))
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || malcev::fixed_k_edge_term(&inner, k))
 }
 
 /// Test if an algebra has a quasi weak near unanimity (QWNU) term of the given arity.

@@ -142,7 +142,7 @@ impl PyEquation {
 
     /// Java ``Equation.toString()``.
     fn to_string(&self) -> String {
-        format!("{}", self.inner)
+        self.__str__()
     }
 }
 

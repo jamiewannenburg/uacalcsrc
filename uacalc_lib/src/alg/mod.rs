@@ -10,7 +10,6 @@ pub mod free_algebra;
 pub mod general_algebra;
 pub mod homomorphism;
 pub mod malcev;
-pub(crate) mod malcev_term_py;
 pub mod algebras;
 pub mod maltsev_product_decomposition;
 pub mod maltsev_decomposition_iterator;

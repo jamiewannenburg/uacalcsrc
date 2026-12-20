@@ -1,7 +1,9 @@
 use crate::alg::algebra_extract::extract_boxed_small_algebra;
 use crate::alg::big_product_algebra::PyBigProductAlgebra;
 use crate::alg::conlat::partition::PyPartition;
-use crate::alg::convert::{ops_to_basic_algebra, py_to_term, term_to_py};
+use crate::alg::convert::{
+    extract_int_array, extract_int_arrays, ops_to_basic_algebra, py_to_term, term_to_py,
+};
 use crate::eq::PyEquation;
 use crate::util::PyIntArray;
 use crate::resource::ua_to_py;
@@ -19,28 +21,6 @@ use uacalc::util::int_array::IntArray;
 #[pyclass(skip_from_py_object)]
 pub struct PyCloser {
     inner: Closer<i32>,
-}
-
-fn extract_int_arrays(gens: &Bound<'_, PyAny>) -> PyResult<Vec<IntArray>> {
-    let mut out = Vec::new();
-    for item in gens.try_iter()? {
-        let item = item?;
-        if let Ok(ia) = item.extract::<PyRef<PyIntArray>>() {
-            out.push(ia.inner.clone());
-        } else {
-            let vals: Vec<i32> = item.extract()?;
-            out.push(IntArray::from_array(vals).map_err(PyValueError::new_err)?);
-        }
-    }
-    Ok(out)
-}
-
-fn extract_int_array(elem: &Bound<'_, PyAny>) -> PyResult<IntArray> {
-    if let Ok(ia) = elem.extract::<PyRef<PyIntArray>>() {
-        return Ok(ia.inner.clone());
-    }
-    let vals: Vec<i32> = elem.extract()?;
-    IntArray::from_array(vals).map_err(PyValueError::new_err)
 }
 
 fn to_py_int_arrays(arrays: &[IntArray]) -> Vec<PyIntArray> {

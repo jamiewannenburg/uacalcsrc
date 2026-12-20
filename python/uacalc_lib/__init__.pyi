@@ -342,9 +342,6 @@ class element:
         def __init__(self, *args: Any, **kwargs: Any) -> None: ...
         def __str__(self) -> str: ...
         def __repr__(self) -> str: ...
-        def to_string(self) -> str: ...
-        def __eq__(self, other: object) -> bool: ...
-        def __hash__(self) -> int: ...
 
     class SubProductElement:
         """Python wrapper for SubProductElement."""
@@ -4445,21 +4442,6 @@ class alg:
     """
     
     @staticmethod
-    def jonsson_terms(algebra: "alg.BasicAlgebra") -> Optional[List[Union["terms.VariableImp", "terms.NonVariableTerm"]]]: ...
-    """Find Jonsson terms for the algebra.
-    
-    This returns a list of Jonsson terms witnessing congruence distributivity,
-    or None if the algebra does not generate a congruence distributive variety.
-    The returned terms are guaranteed to be the least number of terms possible.
-    
-    Args:
-        algebra: The algebra to check (BasicAlgebra)
-        
-    Returns:
-        List of Jonsson terms as strings if they exist, None otherwise
-    """
-    
-    @staticmethod
     def jonsson_level(algebra: "alg.BasicAlgebra") -> int: ...
     """Get the Jonsson level for the algebra.
     
@@ -4479,7 +4461,7 @@ class alg:
     """
     
     @staticmethod
-    def find_nuf(algebra: "alg.BasicAlgebra", arity: int) -> Optional[str]: ...
+    def find_nuf(algebra: "alg.BasicAlgebra", arity: int) -> Optional[Union["terms.VariableImp", "terms.NonVariableTerm"]]: ...
     """Find a near unanimity term (NUF) of the given arity.
     
     This will find a near unanimity term of the given arity if one exists;
@@ -4496,7 +4478,7 @@ class alg:
         arity: The arity of the NU term (must be at least 3)
         
     Returns:
-        The NU term as a string if one exists, None otherwise
+        The NU term if one exists, None otherwise
         
     Raises:
         ValueError: If arity is less than 3 or there's an error during computation
@@ -4793,7 +4775,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The Malcev term as a string if one exists, None otherwise
+        The Malcev term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4804,7 +4786,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The majority term as a string if one exists, None otherwise
+        The majority term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4815,7 +4797,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The minority term as a string if one exists, None otherwise
+        The minority term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4826,7 +4808,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The Pixley term as a string if one exists, None otherwise
+        The Pixley term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4838,7 +4820,7 @@ class alg:
         arity: The arity of the NU term
 
     Returns:
-        The NU term as a string if one exists, None otherwise
+        The NU term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4873,7 +4855,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The weak majority term as a string if one exists, None otherwise
+        The weak majority term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4884,7 +4866,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The semilattice term as a string if one exists, None otherwise
+        The semilattice term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4906,7 +4888,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of Jonsson terms as strings if they exist, None otherwise
+        List of Jonsson terms if they exist, None otherwise
     """
 
     @staticmethod
@@ -4917,7 +4899,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of Hagemann-Mitschke terms as strings if they exist, None otherwise
+        List of Hagemann-Mitschke terms if they exist, None otherwise
     """
 
     @staticmethod
@@ -4939,7 +4921,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The join term as a string if one exists, None otherwise
+        The join term if one exists, None otherwise
     """
 
     @staticmethod
@@ -4954,7 +4936,11 @@ class alg:
     """
 
     @staticmethod
-    def sd_path(subalg: List[List[int]], g0: List[int], g2: List[int]) -> Optional[List["util.IntArray"]]: ...
+    def sd_path(
+        subalg: Sequence[Union[Sequence[int], "util.IntArray"]],
+        g0: Union[Sequence[int], "util.IntArray"],
+        g2: Union[Sequence[int], "util.IntArray"],
+    ) -> Optional[List["util.IntArray"]]: ...
     """Java ``Malcev.sdPath``: path from g0 to g2 in an SD subalgebra universe."""
 
     @staticmethod
@@ -4965,7 +4951,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of SD terms as strings if they exist, None otherwise
+        List of SD terms if they exist, None otherwise
     """
 
     @staticmethod
@@ -4976,7 +4962,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        The MMST term as a string if one exists, None otherwise
+        The MMST term if one exists, None otherwise
     """
 
     @staticmethod
@@ -5136,7 +5122,7 @@ class alg:
         algebra: The algebra to check (BasicAlgebra)
 
     Returns:
-        List of primality terms as strings if they exist, None otherwise
+        List of primality terms if they exist, None otherwise
     """
 
     @staticmethod
@@ -5148,7 +5134,7 @@ class alg:
         k: The parameter k (edge term will have arity k+1)
 
     Returns:
-        The k-edge term as a string if one exists, None otherwise
+        The k-edge term if one exists, None otherwise
     """
 
     @staticmethod
