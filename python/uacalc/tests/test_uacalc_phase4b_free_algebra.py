@@ -133,16 +133,23 @@ class TestTermOfLabelTypes:
         with pytest.raises(ValueError, match="not an element"):
             F.term_of(list(bool_coords))
 
-    def test_int_coordinates_do_not_match_bool_base_labels(self):
+    def test_bool_base_labels_are_preserved_on_free_algebra(self):
         base = ua.Algebra([False, True], {"neg": [True, False]}, name="B2")
         F = ua.free_algebra(base, 2)
         element = F.universe[0]
-        assert all(type(coord) is int for coord in element)
+        assert all(type(coord) is bool for coord in element)
         assert F.term_of(element) == F.terms()[0]
-        # Coordinates of a free algebra are integer indices of the base
-        # universe, even when the base labels are bools.
         with pytest.raises(ValueError, match="not an element"):
-            F.term_of(tuple(bool(coord) for coord in element))
+            F.term_of(tuple(int(coord) for coord in element))
+        np = pytest.importorskip("numpy")
+        numpy_base = ua.Algebra(
+            [np.False_, np.True_], {"neg": [np.True_, np.False_]}, name="NB2"
+        )
+        numpy_free = ua.free_algebra(numpy_base, 1)
+        numpy_element = numpy_free.universe[0]
+        assert numpy_free.term_of(numpy_element) == numpy_free.terms()[0]
+        with pytest.raises(ValueError, match="not an element"):
+            numpy_free.term_of(tuple(int(coord) for coord in numpy_element))
 
     def test_numpy_bool_coordinates_are_rejected(self):
         np = pytest.importorskip("numpy")
@@ -175,6 +182,21 @@ class TestTermOfLabelTypes:
         with pytest.raises(ValueError, match="not an element"):
             F.term_of(("missing",))
 
+    def test_nested_product_coordinates_reject_bool_confusion(self):
+        C2 = ua.Algebra([0, 1], {"xor": lambda x, y: x ^ y}, name="C2")
+        F = ua.free_algebra(C2 * C2, 1)
+        element = F.universe[0]
+        assert F.term_of(element) == F.terms()[0]
+        nested_bools = tuple(
+            tuple(bool(coord) for coord in part) if isinstance(part, tuple) else bool(part)
+            for part in element
+        )
+        assert nested_bools == element
+        with pytest.raises(ValueError, match="not an element"):
+            F.term_of(nested_bools)
+
+
+class TestCustomLabelsAndConstructions:
     def test_custom_labeled_algebra(self):
         A = ua.Algebra(
             ["zero", "one"],

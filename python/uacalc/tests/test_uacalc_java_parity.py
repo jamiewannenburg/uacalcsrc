@@ -941,7 +941,7 @@ class TestFindEquationJavaParity:
                 continue
             assert A.satisfies(eq) is True
             assert B.satisfies(eq) is False
-            if rec["equation"] is not None:
-                assert rec["holds_in_a"] is True
-                assert rec["holds_in_b"] is False
+            assert rec["holds_in_a"] is True
+            assert rec["holds_in_b"] is False
+            assert str(eq).replace(" ", "") == rec["equation"]
 

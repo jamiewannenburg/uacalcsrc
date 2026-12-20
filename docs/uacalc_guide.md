@@ -133,7 +133,7 @@ assert str(join_comm.lhs) == "join(x,y)"
 
 ## Mal'cev conditions
 
-`ua.malcev` mirrors `org.uacalc.alg.Malcev`. Finders return a `Term`, a list of terms, a bool, or `None` when no term exists.
+`ua.malcev` mirrors `org.uacalc.alg.Malcev`. Term finders return a `Term`, a list of terms, or `None` when no term exists. Level helpers return `int`; predicate helpers return `bool`.
 
 ```python
 import uacalc as ua

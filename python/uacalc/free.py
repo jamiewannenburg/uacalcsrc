@@ -57,9 +57,10 @@ def _free_label_key(value: Any) -> Any:
     Free-algebra elements are tuples of coordinates. Python treats ``True == 1``
     and ``False == 0``, so ``tuple.index`` would match a bool-coordinate tuple
     against the integer coordinates stored on the free algebra. Recurse through
-    tuples and apply :func:`~uacalc._universe.universe_key` at the leaves so
-    ``bool``, ``numpy.bool_``, ``IntEnum``, ``int``, and ``None`` labels stay
-    distinct in the same way as the rest of the public API.
+    tuples and apply :func:`~uacalc._universe.universe_key` at the leaves.
+    Lookup follows ``universe_key``: ``bool`` and ``numpy.bool_`` stay distinct
+    from ints, ``IntEnum`` still matches the corresponding ``int``, and
+    ``None`` is a legal coordinate.
     """
     if isinstance(value, tuple):
         return tuple(_free_label_key(item) for item in value)
