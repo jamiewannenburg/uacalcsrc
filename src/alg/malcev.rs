@@ -1950,7 +1950,7 @@ where
 
 /// Helper function to find a path from g0 to g2 in subalg (for SD terms).
 /// Similar to jonsson_level_path but with different edge connectivity.
-fn sd_path(
+fn sd_path_inner(
     subalg: &mut [IntArray],
     g0: &IntArray,
     g2: &IntArray,
@@ -2036,6 +2036,12 @@ fn sd_path(
     }
     
     None
+}
+
+/// Java ``Malcev.sdPath``: path from ``g0`` to ``g2`` in the SD closure of ``subalg``.
+pub fn sd_path(subalg: &[IntArray], g0: &IntArray, g2: &IntArray) -> Option<Vec<IntArray>> {
+    let mut owned = subalg.to_vec();
+    sd_path_inner(&mut owned, g0, g2)
 }
 
 /// Find SD terms for the algebra.
@@ -2136,7 +2142,7 @@ where
     } else {
         // Try SD path
         let mut sorted_subalg: Vec<IntArray> = closure.iter().cloned().collect();
-        let path3 = sd_path(&mut sorted_subalg, &g0, &g2);
+        let path3 = sd_path_inner(&mut sorted_subalg, &g0, &g2);
         if let Some(p) = path3 {
             Ok(Some(path2_term_list(&p, term_map_ref)))
         } else {
@@ -3449,26 +3455,46 @@ where
 /// * `Ok(true)` - A Day quadruple exists
 /// * `Ok(false)` - No Day quadruple exists
 /// * `Err(String)` - If there's an error during computation
-pub fn day_quadruple(
+pub fn day_quadruple<T>(
     a: usize,
     b: usize,
     c: usize,
     d: usize,
-    con_lat: &mut crate::alg::conlat::CongruenceLattice<IntArray>,
+    con_lat: &mut crate::alg::conlat::CongruenceLattice<T>,
 ) -> Result<bool, String>
+where
+    T: Clone + std::fmt::Debug + std::fmt::Display + std::hash::Hash + Eq + Send + Sync + 'static,
 {
+    let n = con_lat.alg_size;
+    for (label, idx) in [("a", a), ("b", b), ("c", c), ("d", d)] {
+        if idx >= n {
+            return Err(format!(
+                "index {} ({label}) out of range for algebra of size {n}",
+                idx
+            ));
+        }
+    }
+
     // Compute the congruences:
     // cgcd = Cg(c, d)
-    let cgcd = con_lat.cg(c, d);
+    let cgcd = con_lat
+        .cg_checked(c, d)
+        .map_err(|e| e.to_string())?;
     
     // cgab = Cg(a, b)
-    let cgab = con_lat.cg(a, b);
+    let cgab = con_lat
+        .cg_checked(a, b)
+        .map_err(|e| e.to_string())?;
     
     // cgac = Cg(a, c)
-    let cgac = con_lat.cg(a, c);
+    let cgac = con_lat
+        .cg_checked(a, c)
+        .map_err(|e| e.to_string())?;
     
     // cgbd = Cg(b, d)
-    let cgbd = con_lat.cg(b, d);
+    let cgbd = con_lat
+        .cg_checked(b, d)
+        .map_err(|e| e.to_string())?;
     
     // cgab_cd = Cg(a,b) ∨ Cg(c,d)
     let cgab_cd = cgab.join(&cgcd)?;

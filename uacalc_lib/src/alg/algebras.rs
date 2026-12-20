@@ -6,6 +6,7 @@
 use pyo3::prelude::*;
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::exceptions::PyValueError;
+use crate::alg::convert::optional_term_to_py;
 use crate::alg::PyBasicAlgebra;
 use crate::alg::homomorphism::PyHomomorphism;
 use crate::alg::op::int_operation::PyIntOperation;
@@ -22,7 +23,6 @@ use uacalc::alg::algebras;
 pub fn register_algebras_functions(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_endomorphism, m)?)?;
     m.add_function(wrap_pyfunction!(is_homomorphism, m)?)?;
-    m.add_function(wrap_pyfunction!(jonsson_terms, m)?)?;
     m.add_function(wrap_pyfunction!(jonsson_level, m)?)?;
     m.add_function(wrap_pyfunction!(find_nuf, m)?)?;
     m.add_function(wrap_pyfunction!(matrix_power, m)?)?;
@@ -92,30 +92,6 @@ fn is_homomorphism(map: Vec<i32>, alg0: &PyBasicAlgebra, alg1: &PyBasicAlgebra) 
 
 /// Find Jonsson terms for the algebra.
 ///
-/// This returns a list of Jonsson terms witnessing congruence distributivity,
-/// or None if the algebra does not generate a congruence distributive variety.
-/// The returned terms are guaranteed to be the least number of terms possible.
-///
-/// # Arguments
-/// * `algebra` - The algebra to check (BasicAlgebra)
-///
-/// # Returns
-/// List of Jonsson terms as strings if they exist, None otherwise
-///
-/// # Raises
-/// `ValueError` if there's an error during computation
-#[pyfunction]
-fn jonsson_terms(algebra: &PyBasicAlgebra) -> PyResult<Option<Vec<String>>> {
-    match algebras::jonsson_terms(&algebra.inner) {
-        Ok(Some(terms)) => {
-            let term_strings: Vec<String> = terms.iter().map(|t| format!("{}", t)).collect();
-            Ok(Some(term_strings))
-        },
-        Ok(None) => Ok(None),
-        Err(e) => Err(PyValueError::new_err(e)),
-    }
-}
-
 /// Get the Jonsson level for the algebra.
 ///
 /// If the algebra generates a distributive variety, this returns the minimal
@@ -158,17 +134,14 @@ fn jonsson_level(algebra: &PyBasicAlgebra) -> PyResult<i32> {
 /// * `arity` - The arity of the NU term (must be at least 3)
 ///
 /// # Returns
-/// The NU term as a string if one exists, None otherwise
+/// The NU term as a ``VariableImp`` or ``NonVariableTerm`` if one exists, None otherwise
 ///
 /// # Raises
 /// `ValueError` if arity is less than 3 or there's an error during computation
 #[pyfunction]
-fn find_nuf(algebra: &PyBasicAlgebra, arity: usize) -> PyResult<Option<String>> {
-    match algebras::find_nuf(&algebra.inner, arity) {
-        Ok(Some(term)) => Ok(Some(format!("{}", term))),
-        Ok(None) => Ok(None),
-        Err(e) => Err(PyValueError::new_err(e)),
-    }
+fn find_nuf(py: Python<'_>, algebra: &PyBasicAlgebra, arity: usize) -> PyResult<Option<Py<PyAny>>> {
+    let inner = algebra.inner.clone();
+    optional_term_to_py(py, move || algebras::find_nuf(&inner, arity))
 }
 
 /// The matrix power algebra as defined in Hobby-McKenzie.

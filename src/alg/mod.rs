@@ -3361,6 +3361,7 @@ pub use malcev::{
     hagemann_mitschke_terms, is_congruence_dist_idempotent, is_congruence_modular_idempotent,
     join_term, jonsson_level, jonsson_terms, local_distributivity_level, majority_term,
     malcev_term, markovic_mckenzie_siggers_taylor_term, minority_term, nu_term, nu_term_idempotent,
-    pixley_term, sd_meet_terms, sd_terms, semilattice_term, weak_3_edge_term, weak_majority_term,
+    pixley_term, sd_meet_terms, sd_path, sd_terms, semilattice_term, weak_3_edge_term,
+    weak_majority_term,
     weak_nu_term,
 };
