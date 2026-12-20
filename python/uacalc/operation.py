@@ -261,7 +261,10 @@ def _labels_to_horner_int_table(
 
 
 class Operation:
-    """A named finitary operation on a fixed universe."""
+    """A named finitary operation on a fixed universe.
+
+    Equality is identity-based (the Python default).
+    """
 
     __slots__ = ("_name", "_universe", "_index", "_arity", "_lib_op")
 
