@@ -9,6 +9,7 @@ to match ``org/uacalc/util/*.java``.
 from __future__ import annotations
 
 from typing import Any, Callable, Iterable, List, Optional, Sequence
+from weakref import WeakValueDictionary
 
 _BUILTIN_SET = set
 
@@ -688,47 +689,132 @@ class _NullIntArray(object):
         return False if other is None else (other is self)
 
 
+def _snapshot_ints(owner: Any) -> List[int]:
+    getter = getattr(owner, "to_array", None)
+    if callable(getter):
+        raw = getter()
+        if raw is None:
+            raise NullPointerException()
+        return [int(x) for x in raw]
+    return []
+
+
+class _LiveIntArray(list):
+    """Live view of ``IntArray``'s backing store, matching Java ``int[]``."""
+
+    def __init__(self, owner: Any) -> None:
+        self._owner = owner
+        list.__init__(self, _snapshot_ints(owner))
+
+    def _sync(self) -> None:
+        if self._owner is None:
+            return
+        vals = _snapshot_ints(self._owner)
+        if list.__len__(self) != len(vals) or any(
+            list.__getitem__(self, i) != vals[i] for i in range(len(vals))
+        ):
+            list.__delitem__(self, slice(None))
+            list.extend(self, vals)
+
+    def __len__(self) -> int:
+        self._sync()
+        return list.__len__(self)
+
+    def __getitem__(self, idx: Any) -> Any:
+        self._sync()
+        try:
+            return list.__getitem__(self, idx)
+        except IndexError:
+            raise ArrayIndexOutOfBoundsException(str(idx))
+
+    def __setitem__(self, idx: Any, value: Any) -> None:
+        self._sync()
+        setter = self._owner.set if self._owner is not None else self._set_detached
+        if isinstance(idx, slice):
+            indices = range(*idx.indices(list.__len__(self)))
+            values = list(value)
+            if len(indices) != len(values):
+                raise ValueError("attempt to assign sequence of size {0} to slice of size {1}".format(
+                    len(values), len(indices)
+                ))
+            for i, val in zip(indices, values):
+                setter(i, int(val))
+            self._sync()
+            return
+        setter(int(idx), int(value))
+        self._sync()
+
+    def _set_detached(self, index: int, value: int) -> None:
+        if not 0 <= index < list.__len__(self):
+            raise ArrayIndexOutOfBoundsException(str(index))
+        list.__setitem__(self, index, value)
+
+    def __iter__(self):
+        self._sync()
+        return list.__iter__(self)
+
+
 def _install_int_array(g: dict) -> None:
     Lib = g.get("_LibIntArray") or g.get("IntArray")
     if Lib is None:
         return
 
     def _vals(self: Any) -> List[int]:
-        getter = getattr(self, "to_array", None) or getattr(self, "getArray", None)
-        if callable(getter):
-            return [int(x) for x in getter()]
-        return []
+        return _snapshot_ints(self)
 
     def universeSize(self: Any) -> int:
         return int(self.universe_size() if hasattr(self, "universe_size") else self.universeSize())
 
-    def getArray(self: Any) -> List[int]:
-        return _vals(self)
+    # Both accessors expose the same Java int[]. A live view keeps its owner
+    # alive, so its id cannot be reused while the weak entry exists.
+    views = WeakValueDictionary()
 
-    def toArray(self: Any) -> List[int]:
-        return _vals(self)
+    def getArray(self: Any) -> Any:
+        view = views.get(id(self))
+        if view is None:
+            view = views[id(self)] = _LiveIntArray(self)
+        return view
 
     _lib_set = getattr(Lib, "set", None)
+    _lib_get = getattr(Lib, "get", None)
+    _lib_set_int_array = getattr(Lib, "setIntArray", None)
+
+    def get(self: Any, index: Any) -> int:
+        i = int(index)
+        if callable(_lib_get):
+            try:
+                return int(_lib_get(self, i))
+            except ArrayIndexOutOfBoundsException:
+                raise
+            except Exception:
+                raise ArrayIndexOutOfBoundsException(str(i))
+        raise ArrayIndexOutOfBoundsException(str(i))
 
     def set(self: Any, index: Any, value: Any) -> None:
         i = int(index)
-        n = int(self.universeSize())
+        n = len(_vals(self))
         if i < 0 or i >= n:
             raise ArrayIndexOutOfBoundsException(str(i))
         if callable(_lib_set):
             _lib_set(self, i, int(value))
+            view = views.get(id(self))
+            if view is not None:
+                list.__setitem__(view, i, int(value))
             return
         raise AttributeError("set")
 
     def setIntArray(self: Any, v: Any) -> None:
         values = _as_int_list(v)
-        # Same-length write through set(); length change is a library gap.
-        if int(self.universeSize()) != len(values):
-            raise UnsupportedOperationException(
-                "IntArray.setIntArray cannot replace the backing store (uacalc_lib)"
-            )
-        for i, val in enumerate(values):
-            set(self, i, int(val))
+        if not callable(_lib_set_int_array):
+            raise RuntimeError("Rebuild uacalc_lib for IntArray.setIntArray support")
+        view = views.get(id(self))
+        if view is not None:
+            view._sync()
+        _lib_set_int_array(self, values)
+        # Detach only after successful conversion and native replacement.
+        if view is not None:
+            views.pop(id(self))
+            view._owner = None
 
     def clone(self: Any) -> Any:
         fn = getattr(self, "clone_array", None) or getattr(self, "clone", None)
@@ -825,7 +911,8 @@ def _install_int_array(g: dict) -> None:
 
     _bind(Lib, "universeSize", universeSize)
     _bind(Lib, "getArray", getArray)
-    _bind(Lib, "toArray", toArray)
+    _bind(Lib, "toArray", getArray)
+    _bind(Lib, "get", get)
     _bind(Lib, "set", set)
     _bind(Lib, "setIntArray", setIntArray)
     _bind(Lib, "clone", clone)
@@ -1179,12 +1266,6 @@ def _install_simple_list(g: dict) -> None:
     def frontIterator(self: Any, tail: Any) -> Any:
         return _SimpleFrontIterator(self, tail)
 
-    def app(self: Any, other: Any) -> Any:
-        return self.append(other)
-
-    def rev(self: Any) -> Any:
-        return reverse(self)
-
     _bind(Lib, "makeList", staticmethod(makeList))
     _bind(Lib, "isEmpty", isEmpty)
     _bind(Lib, "size", size)
@@ -1211,8 +1292,11 @@ def _install_simple_list(g: dict) -> None:
     _bind(Lib, "getIterator", getIterator)
     _bind(Lib, "iterator", iterator)
     _bind(Lib, "frontIterator", frontIterator)
-    _bind(Lib, "app", app)
-    _bind(Lib, "rev", rev)
+    for _dead in ("app", "rev"):
+        try:
+            delattr(Lib, _dead)
+        except (AttributeError, TypeError):
+            pass
     _bind(Lib, "EMPTY_LIST", empty)
     _bind(Lib, "emptyList", empty)
 

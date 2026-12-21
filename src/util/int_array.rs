@@ -181,6 +181,11 @@ impl IntArray {
         let array = Self::string_to_array(str)?;
         Self::from_array(array)
     }
+
+    /// Java `setIntArray(int[])`: replace the backing store and leave `size` unchanged.
+    pub fn set_int_array(&mut self, array: Vec<i32>) {
+        self.array = Arc::new(array);
+    }
     
     /// Convert a string to an array of integers.
     /// 
@@ -294,8 +299,12 @@ impl IntArrayTrait for IntArray {
     }
     
     fn set(&mut self, index: usize, value: i32) -> Result<(), String> {
-        if index >= self.size {
-            return Err(format!("Index {} out of bounds for array of size {}", index, self.size));
+        if index >= self.array.len() {
+            return Err(format!(
+                "Index {} out of bounds for array of size {}",
+                index,
+                self.array.len()
+            ));
         }
         Arc::make_mut(&mut self.array)[index] = value;
         Ok(())

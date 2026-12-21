@@ -621,11 +621,7 @@ class FilteringAlgebras(object):
     def filter(algebras, predicate):
         result = []
         for alg in list(algebras):
-            if hasattr(predicate, "test"):
-                ok = predicate.test(alg)
-            else:
-                ok = predicate(alg)
-            if ok:
+            if predicate.test(alg):
                 result.append(alg)
         return result
 

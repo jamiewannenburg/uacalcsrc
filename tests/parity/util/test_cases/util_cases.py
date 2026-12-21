@@ -102,6 +102,19 @@ def _ll_all(ll):
         out.append(_tolist(ll.get(k)))
     return out
 
+def _stream_rows(stream):
+    if stream is None:
+        return None
+    if isinstance(stream, (list, tuple)):
+        rows = list(stream)
+    else:
+        try:
+            from java.util.stream import Collectors
+            rows = list(stream.collect(Collectors.toList()))
+        except Exception:
+            rows = list(stream)
+    return [_tolist(row) for row in rows]
+
 def _iter_perms(n):
     it = PermutationGenerator.iterator(n)
     out = []
@@ -149,29 +162,6 @@ def _dest(n, fill=None):
 _BOOL = dict(skip_string_check=True, notes="Java str(true/false) vs Python str(True/False).")
 _LIST = dict(skip_string_check=True, notes="Java array/List toString vs Python list.")
 _NONE = dict(skip_string_check=True, notes="Java null vs Python None.")
-
-_GETARRAY_XFAIL = (
-    "Wrapper bug: Java IntArray.getArray returns the live backing int[]; uacalc_lib "
-    "returns a copy (intentional copy-on-write). Do not change Java goldens."
-)
-_SETINT_XFAIL = (
-    "Wrapper bug: Java IntArray.setIntArray replaces the backing array; "
-    "uacalc_lib cannot replace the store (copy-on-write). Do not change Java goldens."
-)
-_STREAM_XFAIL = (
-    "Wrapper bug: Java 8 LongList.stream is not bound; Stream API out of scope "
-    "for the org shim."
-)
-_SERIAL_XFAIL = (
-    "Wrapper bug: SimpleList custom writeObject/readObject sharing graph is not bound."
-)
-_APP_REV_XFAIL = (
-    "Wrapper bug: Java SimpleList.app / rev are commented out in the live class; "
-    "Python aliases them to append/reverse. Do not change Java goldens."
-)
-_PARALLEL_XFAIL = (
-    "Wrapper bug: Java 8 LongList.parallelStream is not bound; Stream API out of scope."
-)
 
 TEST_CASES = [
     # ----- IntArray constructors / get / set / clone -----
@@ -403,7 +393,6 @@ live = ia.get(0)
 """,
         call="live",
         description="getArray live alias (Java mutates IntArray)",
-        xfail_reason=_GETARRAY_XFAIL,
     ),
     TestCaseSpec(
         id="ia_setintarray_replace",
@@ -415,8 +404,7 @@ vals = _ia_vals(ia)
 sz = ia.universeSize()
 """,
         call="[sz, vals]",
-        description="setIntArray can change length in Java",
-        xfail_reason=_SETINT_XFAIL,
+        description="setIntArray replaces the backing array; universeSize stays put",
         **_LIST
     ),
 
@@ -961,17 +949,17 @@ vals = _ll_all(t)
         id="ll_stream",
         method="LongList.stream",
         setup=_SETUP,
-        call="LongList.intTuples(2, 2).stream()",
-        description="Java 8 stream not bound",
-        xfail_reason=_STREAM_XFAIL,
+        call="_stream_rows(LongList.intTuples(2, 2).stream())",
+        description="LongList.stream yields intTuples(2,2) rows",
+        **_LIST
     ),
     TestCaseSpec(
         id="ll_parallel_stream",
         method="LongList.parallelStream",
         setup=_SETUP,
-        call="LongList.intTuples(2, 2).parallelStream()",
-        description="Java 8 parallelStream not bound",
-        xfail_reason=_PARALLEL_XFAIL,
+        call="_stream_rows(LongList.intTuples(2, 2).parallelStream())",
+        description="LongList.parallelStream yields intTuples(2,2) rows",
+        **_LIST
     ),
 ])
 
@@ -1338,7 +1326,6 @@ out = sl.toArray(_dest(1, 'x'))
         setup=_SETUP,
         call="_sl_vals(SimpleList.makeList(1).app(SimpleList.makeList(2)))",
         description="app is commented out in Java",
-        xfail_reason=_APP_REV_XFAIL,
         **_LIST
     ),
     TestCaseSpec(
@@ -1347,7 +1334,6 @@ out = sl.toArray(_dest(1, 'x'))
         setup=_SETUP,
         call="_sl_vals(SimpleList.makeList().cons(2).cons(1).rev())",
         description="rev is commented out in Java",
-        xfail_reason=_APP_REV_XFAIL,
         **_LIST
     ),
     TestCaseSpec(
