@@ -69,7 +69,7 @@ Pre-built wheels are published to [GitHub Releases](https://github.com/jamiewann
 
 ```bash
 # CPython 3.12 on Linux x86_64. Swap the tag, ABI, and platform tag for your machine.
-pip install https://github.com/jamiewannenburg/uacalcsrc/releases/download/v0.2.0/uacalc-0.2.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+pip install https://github.com/jamiewannenburg/uacalcsrc/releases/download/v0.2.0/uacalc-0.2.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ```
 
 **Published platforms** (Python 3.11–3.14):
