@@ -5,14 +5,19 @@ Calling :meth:`ConLattice.lat` or :meth:`SubLattice.lat` produces a plain
 lattice :class:`~uacalc.algebra.Algebra` with ``join`` and ``meet``, so every
 function in this module works uniformly on congruence lattices, subalgebra
 lattices, and arbitrary lattices.
+
+Guarded computations accept keyword-only ``timeout``, ``memory_mb``, and
+``max_size``. Omit a limit to inherit it, or pass ``None`` to clear it for one call.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from functools import reduce
 from typing import Any
 
 from uacalc._bridge import get_lib, translate_lib_exception
+from uacalc.limits import _UNSET, call_limits
 from uacalc.algebra import Algebra
 from uacalc.errors import LimitError, MemoryLimitError, SizeLimitError, TimeLimitError
 
@@ -165,6 +170,8 @@ def _is_bool_like(value: Any) -> bool:
 
 
 def _label_key(value: Any) -> tuple[Any, Any]:
+    if isinstance(value, tuple):
+        return (type(value), tuple(_label_key(x) for x in value))
     if _is_bool_like(value):
         return (bool, bool(value))
     return (type(value), value)
@@ -372,24 +379,40 @@ class _LatticeView:
     def algebra(self) -> Algebra:
         return self._algebra
 
-    def cardinality(self) -> int:
-        return self._lib_call(self._lib_lattice().cardinality)
+    def cardinality(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> int:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self._lib_call(self._lib_lattice().cardinality)
 
     def __len__(self) -> int:
         return self.cardinality()
 
-    def universe(self) -> tuple[Any, ...]:
-        if self._universe_cache is None:
-            self._universe_cache = tuple(
-                self._wrap_lib_element(elem) for elem in self._lib_call(self._lib_lattice().universe)
-            )
-        return self._universe_cache
+    def universe(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> tuple[Any, ...]:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            if self._universe_cache is None:
+                self._universe_cache = tuple(
+                    self._wrap_lib_element(elem) for elem in self._lib_call(self._lib_lattice().universe)
+                )
+            return self._universe_cache
 
-    def zero(self) -> Any:
-        return self._wrap_lib_element(self._lib_call(self._lib_lattice().zero))
+    def zero(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Any:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self._wrap_lib_element(self._lib_call(self._lib_lattice().zero))
 
-    def one(self) -> Any:
-        return self._wrap_lib_element(self._lib_call(self._lib_lattice().one))
+    def one(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Any:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self._wrap_lib_element(self._lib_call(self._lib_lattice().one))
 
     def __iter__(self) -> Iterator[Any]:
         return iter(self.universe())
@@ -401,28 +424,44 @@ class _LatticeView:
             return False
         return any(_elements_equal(wrapped, element) for element in self.universe())
 
-    def join(self, a: Any, b: Any) -> Any:
-        return self._element_join(self._coerce_element(a), self._coerce_element(b))
+    def join(
+        self, a: Any, b: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Any:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self._element_join(self._coerce_element(a), self._coerce_element(b))
 
-    def meet(self, a: Any, b: Any) -> Any:
-        return self._element_meet(self._coerce_element(a), self._coerce_element(b))
+    def meet(
+        self, a: Any, b: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Any:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self._element_meet(self._coerce_element(a), self._coerce_element(b))
 
-    def leq(self, a: Any, b: Any) -> bool:
-        left = self._coerce_element(a)
-        return _elements_equal(self.meet(left, b), left)
+    def leq(
+        self, a: Any, b: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> bool:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            left = self._coerce_element(a)
+            return _elements_equal(self.meet(left, b), left)
 
-    def lat(self) -> Algebra:
+    def lat(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Algebra:
         """Return a plain lattice algebra with integer labels ``0 .. n-1``."""
-        if self._lat_algebra is None:
-            try:
-                elements = self.universe()
-                labels = tuple(range(len(elements)))
-                self._lat_elements = elements
-                self._lat_algebra = _lattice_algebra_from_view(self, labels)
-            except BaseException:
-                self._invalidate_caches()
-                raise
-        return self._lat_algebra
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            if self._lat_algebra is None:
+                try:
+                    elements = self.universe()
+                    labels = tuple(range(len(elements)))
+                    self._lat_elements = elements
+                    self._lat_algebra = _lattice_algebra_from_view(self, labels)
+                except BaseException:
+                    self._invalidate_caches()
+                    raise
+            return self._lat_algebra
 
     def _map_lat_labels(self, labels: Sequence[Any]) -> tuple[Any, ...]:
         return tuple(self._from_lat_label(label) for label in labels)
@@ -433,10 +472,10 @@ class _LatticeView:
         return _index_of_element(elements, wrapped)
 
     def _from_lat_label(self, label: Any) -> Any:
-        self.lat()
+        lattice = self._lat_algebra or self.lat()
         assert self._lat_elements is not None
         index = _require_strict_label(
-            label, self.lat().universe, what="lattice element"
+            label, lattice.universe, what="lattice element"
         )
         return self._lat_elements[index]
 
@@ -490,75 +529,123 @@ class ConLattice(_LatticeView):
     def _make_lib_lattice(self) -> Any:
         return _call(self._algebra.small_algebra().con)
 
-    def congruences(self) -> tuple[Congruence, ...]:
-        return self.universe()  # type: ignore[return-value]
+    def congruences(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> tuple[Congruence, ...]:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self.universe()  # type: ignore[return-value]
 
-    def cg(self, a: Any, b: Any) -> Congruence:
+    def cg(
+        self, a: Any, b: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Congruence:
         """Principal congruence generated by identifying labels ``a`` and ``b``."""
-        i = _label_index(self._algebra, a, what="congruence generator")
-        j = _label_index(self._algebra, b, what="congruence generator")
-        return self._wrap_lib_element(self._lib_call(self._lib_lattice().cg, i, j))
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            i = _label_index(self._algebra, a, what="congruence generator")
+            j = _label_index(self._algebra, b, what="congruence generator")
+            return self._wrap_lib_element(self._lib_call(self._lib_lattice().cg, i, j))
 
-    def tg(self, a: Any, b: Any) -> Tolerance:
+    def tg(
+        self, a: Any, b: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Tolerance:
         """Principal tolerance generated by the pair of labels ``(a, b)``."""
-        i = _label_index(self._algebra, a, what="tolerance generator")
-        j = _label_index(self._algebra, b, what="tolerance generator")
-        raw = self._lib_call(self._lib_lattice().tg, i, j)
-        return _tolerance_from_lib(self._algebra.universe, raw)
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            i = _label_index(self._algebra, a, what="tolerance generator")
+            j = _label_index(self._algebra, b, what="tolerance generator")
+            raw = self._lib_call(self._lib_lattice().tg, i, j)
+            return _tolerance_from_lib(self._algebra.universe, raw)
 
-    def commutator(self, s: Any, t: Any) -> Congruence:
+    def commutator(
+        self, s: Any, t: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Congruence:
         """Commutator ``[S, T]`` of two congruences or tolerances."""
-        rel_s = _as_lib_relation(self._algebra, s)
-        rel_t = _as_lib_relation(self._algebra, t)
-        raw = self._lib_call(self._lib_lattice().commutator, rel_s, rel_t)
-        return self._wrap_lib_element(raw)
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            rel_s = _as_lib_relation(self._algebra, s)
+            rel_t = _as_lib_relation(self._algebra, t)
+            raw = self._lib_call(self._lib_lattice().commutator, rel_s, rel_t)
+            return self._wrap_lib_element(raw)
 
-    def centralizes(self, s: Any, t: Any, delta: Any) -> bool:
+    def centralizes(
+        self, s: Any, t: Any, delta: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> bool:
         """Return whether ``S`` centralizes ``T`` modulo ``delta``."""
-        rel_s = _as_lib_relation(self._algebra, s)
-        rel_t = _as_lib_relation(self._algebra, t)
-        part = _as_lib_partition(self._algebra, delta)
-        return bool(self._lib_call(self._lib_lattice().centralizes, rel_s, rel_t, part))
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            rel_s = _as_lib_relation(self._algebra, s)
+            rel_t = _as_lib_relation(self._algebra, t)
+            part = _as_lib_partition(self._algebra, delta)
+            return bool(self._lib_call(self._lib_lattice().centralizes, rel_s, rel_t, part))
 
-    def is_congruence_distributive(self) -> bool:
-        return is_distributive(self)
+    def is_congruence_distributive(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> bool:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return is_distributive(self)
 
-    def is_simple(self) -> bool:
+    def is_simple(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> bool:
         """Return whether the algebra is simple (``|Con(A)| = 2``)."""
-        return self.cardinality() == 2
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self.cardinality() == 2
 
-    def is_subdirectly_irreducible(self) -> bool:
+    def is_subdirectly_irreducible(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> bool:
         """Return whether ``Con(A)`` has a unique atom (a monolith)."""
-        return self.monolith() is not None
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self.monolith() is not None
 
-    def monolith(self) -> Congruence | None:
+    def monolith(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Congruence | None:
         """Return the unique atom of ``Con(A)`` if the algebra is subdirectly irreducible."""
-        atom_list = atoms(self)
-        if len(atom_list) == 1:
-            return atom_list[0]
-        return None
-
-    def principals(self) -> tuple[Congruence, ...]:
-        """Distinct principal congruences, sorted by rank (Java ``principals()``)."""
-        raw = self._lib_call(self._lib_lattice().principals)
-        return tuple(self._wrap_lib_element(part) for part in raw)
-
-    def cg_pairs(self, theta: Any) -> tuple[Any, Any] | None:
-        """Return labels ``(a, b)`` with ``Cg(a, b) = theta``, if one exists."""
-        part = _as_lib_partition(self._algebra, theta)
-        pair = self._lib_call(self._lib_lattice().generating_pair, part)
-        if pair is None:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            atom_list = atoms(self)
+            if len(atom_list) == 1:
+                return atom_list[0]
             return None
-        universe = self._algebra.universe
-        if hasattr(pair, "get"):
-            i, j = int(pair.get(0)), int(pair.get(1))
-        else:
-            i, j = int(pair[0]), int(pair[1])
-        return (universe[i], universe[j])
 
-    def permutability_level(self) -> int:
+    def principals(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> tuple[Congruence, ...]:
+        """Distinct principal congruences, sorted by rank (Java ``principals()``)."""
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            raw = self._lib_call(self._lib_lattice().principals)
+            return tuple(self._wrap_lib_element(part) for part in raw)
+
+    def cg_pairs(
+        self, theta: Any, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> tuple[Any, Any] | None:
+        """Return labels ``(a, b)`` with ``Cg(a, b) = theta``, if one exists."""
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            part = _as_lib_partition(self._algebra, theta)
+            pair = self._lib_call(self._lib_lattice().generating_pair, part)
+            if pair is None:
+                return None
+            universe = self._algebra.universe
+            if hasattr(pair, "get"):
+                i, j = int(pair.get(0)), int(pair.get(1))
+            else:
+                i, j = int(pair[0]), int(pair[1])
+            return (universe[i], universe[j])
+
+    def permutability_level(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> int:
         """Congruence-permutability level (Java ``CongruenceLattice``)."""
-        return int(self._lib_call(self._lib_lattice().permutability_level))
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return int(self._lib_call(self._lib_lattice().permutability_level))
 
     def _wrap_lib_element(self, elem: Any) -> Congruence:
         return _congruence_from_partition(self._algebra.universe, elem)
@@ -581,16 +668,24 @@ class SubLattice(_LatticeView):
     def _make_lib_lattice(self) -> Any:
         return _call(self._algebra.small_algebra().sub)
 
-    def subuniverses(self) -> tuple[frozenset[Any], ...]:
-        return self.universe()  # type: ignore[return-value]
+    def subuniverses(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> tuple[frozenset[Any], ...]:
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            return self.universe()  # type: ignore[return-value]
 
-    def sg(self, gens: Iterable[Any]) -> frozenset[Any]:
+    def sg(
+        self, gens: Iterable[Any], *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> frozenset[Any]:
         """Subuniverse generated by ``gens`` (universe labels of ``A``)."""
-        indices = [
-            _label_index(self._algebra, g, what="subuniverse generator") for g in gens
-        ]
-        raw = self._lib_call(self._lib_lattice().sg, indices)
-        return _subuniverse_from_basic_set(self._algebra.universe, raw)
+        with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+            indices = [
+                _label_index(self._algebra, g, what="subuniverse generator") for g in gens
+            ]
+            raw = self._lib_call(self._lib_lattice().sg, indices)
+            return _subuniverse_from_basic_set(self._algebra.universe, raw)
 
     def _wrap_lib_element(self, elem: Any) -> frozenset[Any]:
         return _subuniverse_from_basic_set(self._algebra.universe, elem)
@@ -614,296 +709,387 @@ SubalgebraLattice = SubLattice
 # ---------------------------------------------------------------------------
 
 
-def as_lattice(obj: Any) -> Algebra:
+def as_lattice(
+    obj: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> Algebra:
     """Return a lattice :class:`~uacalc.algebra.Algebra` for ``obj``.
 
     Congruence and subalgebra views are converted with :meth:`~_LatticeView.lat`.
     An algebra that already has ``join`` and ``meet`` is returned unchanged.
     """
-    if isinstance(obj, Algebra):
-        _lattice_ops(obj)
-        return obj
-    lat_method = getattr(obj, "lat", None)
-    if callable(lat_method):
-        converted = lat_method()
-        if isinstance(converted, Algebra):
-            _lattice_ops(converted)
-            return converted
-    raise TypeError(
-        "expected a lattice Algebra, ConLattice, or SubLattice, "
-        f"got {type(obj).__name__}"
-    )
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        if isinstance(obj, Algebra):
+            _lattice_ops(obj)
+            return obj
+        lat_method = getattr(obj, "lat", None)
+        if callable(lat_method):
+            converted = lat_method()
+            if isinstance(converted, Algebra):
+                _lattice_ops(converted)
+                return converted
+        raise TypeError(
+            "expected a lattice Algebra, ConLattice, or SubLattice, "
+            f"got {type(obj).__name__}"
+        )
 
 
 def _view(lattice: Any) -> _LatticeView | None:
     return lattice if isinstance(lattice, _LatticeView) else None
 
 
-def join(lattice: Any, a: Any, b: Any) -> Any:
+def join(
+    lattice: Any, a: Any, b: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> Any:
     """Join of two lattice elements."""
-    view = _view(lattice)
-    if view is not None:
-        return view.join(a, b)
-    lat_alg = as_lattice(lattice)
-    ia = _require_strict_label(a, lat_alg.universe, what="lattice element")
-    ib = _require_strict_label(b, lat_alg.universe, what="lattice element")
-    join_op, _meet_op = _lattice_ops(lat_alg)
-    return join_op(lat_alg.universe[ia], lat_alg.universe[ib])
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return view.join(a, b)
+        lat_alg = as_lattice(lattice)
+        ia = _require_strict_label(a, lat_alg.universe, what="lattice element")
+        ib = _require_strict_label(b, lat_alg.universe, what="lattice element")
+        join_op, _meet_op = _lattice_ops(lat_alg)
+        return join_op(lat_alg.universe[ia], lat_alg.universe[ib])
 
 
-def meet(lattice: Any, a: Any, b: Any) -> Any:
+def meet(
+    lattice: Any, a: Any, b: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> Any:
     """Meet of two lattice elements."""
-    view = _view(lattice)
-    if view is not None:
-        return view.meet(a, b)
-    lat_alg = as_lattice(lattice)
-    ia = _require_strict_label(a, lat_alg.universe, what="lattice element")
-    ib = _require_strict_label(b, lat_alg.universe, what="lattice element")
-    _join_op, meet_op = _lattice_ops(lat_alg)
-    return meet_op(lat_alg.universe[ia], lat_alg.universe[ib])
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return view.meet(a, b)
+        lat_alg = as_lattice(lattice)
+        ia = _require_strict_label(a, lat_alg.universe, what="lattice element")
+        ib = _require_strict_label(b, lat_alg.universe, what="lattice element")
+        _join_op, meet_op = _lattice_ops(lat_alg)
+        return meet_op(lat_alg.universe[ia], lat_alg.universe[ib])
 
 
-def leq(lattice: Any, a: Any, b: Any) -> bool:
+def leq(
+    lattice: Any, a: Any, b: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> bool:
     """Return whether ``a ≤ b`` in the lattice."""
-    view = _view(lattice)
-    if view is not None:
-        return view.leq(a, b)
-    return meet(lattice, a, b) == a
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return view.leq(a, b)
+        return meet(lattice, a, b) == a
 
 
-def join_irreducibles(lattice: Any) -> tuple[Any, ...]:
+def join_irreducibles(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[Any, ...]:
     """Join-irreducible elements (excluding the bottom)."""
-    view = _view(lattice)
-    if view is not None:
-        return tuple(view._from_lat_label(x) for x in join_irreducibles(view.lat()))
-    lat_alg = as_lattice(lattice)
-    _checkpoint_force()
-    elems = lat_alg.universe
-    bot = _bottom(lat_alg)
-    result: list[Any] = []
-    for x in elems:
-        if x == bot:
-            continue
-        lowers = [y for y in elems if y != x and leq(lat_alg, y, x)]
-        if not lowers:
-            result.append(x)
-            continue
-        join_of_lowers = lowers[0]
-        for y in lowers[1:]:
-            join_of_lowers = join(lat_alg, join_of_lowers, y)
-        if join_of_lowers != x:
-            result.append(x)
-        _checkpoint()
-    return tuple(result)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return tuple(view._from_lat_label(x) for x in join_irreducibles(view.lat()))
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        _checkpoint_force()
+        elems = lat_alg.universe
+        bot = reduce(meet_op, lat_alg.universe)
+        result: list[Any] = []
+        for x in elems:
+            if x == bot:
+                continue
+            lowers = [y for y in elems if y != x and meet_op(y, x) == y]
+            if not lowers:
+                result.append(x)
+                continue
+            join_of_lowers = lowers[0]
+            for y in lowers[1:]:
+                join_of_lowers = join_op(join_of_lowers, y)
+            if join_of_lowers != x:
+                result.append(x)
+            _checkpoint()
+        return tuple(result)
 
 
-def meet_irreducibles(lattice: Any) -> tuple[Any, ...]:
+def meet_irreducibles(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[Any, ...]:
     """Meet-irreducible elements (excluding the top)."""
-    view = _view(lattice)
-    if view is not None:
-        return tuple(view._from_lat_label(x) for x in meet_irreducibles(view.lat()))
-    lat_alg = as_lattice(lattice)
-    _checkpoint_force()
-    elems = lat_alg.universe
-    top = _top(lat_alg)
-    result: list[Any] = []
-    for x in elems:
-        if x == top:
-            continue
-        uppers = [y for y in elems if y != x and leq(lat_alg, x, y)]
-        if not uppers:
-            result.append(x)
-            continue
-        meet_of_uppers = uppers[0]
-        for y in uppers[1:]:
-            meet_of_uppers = meet(lat_alg, meet_of_uppers, y)
-        if meet_of_uppers != x:
-            result.append(x)
-        _checkpoint()
-    return tuple(result)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return tuple(view._from_lat_label(x) for x in meet_irreducibles(view.lat()))
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        _checkpoint_force()
+        elems = lat_alg.universe
+        top = reduce(join_op, lat_alg.universe)
+        result: list[Any] = []
+        for x in elems:
+            if x == top:
+                continue
+            uppers = [y for y in elems if y != x and meet_op(x, y) == x]
+            if not uppers:
+                result.append(x)
+                continue
+            meet_of_uppers = uppers[0]
+            for y in uppers[1:]:
+                meet_of_uppers = meet_op(meet_of_uppers, y)
+            if meet_of_uppers != x:
+                result.append(x)
+            _checkpoint()
+        return tuple(result)
 
 
-def atoms(lattice: Any) -> tuple[Any, ...]:
+def atoms(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[Any, ...]:
     """Atoms: elements that cover the bottom."""
-    view = _view(lattice)
-    if view is not None:
-        return tuple(view._from_lat_label(x) for x in atoms(view.lat()))
-    lat_alg = as_lattice(lattice)
-    bot = _bottom(lat_alg)
-    return tuple(x for x in lat_alg.universe if _covers(lat_alg, bot, x))
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return tuple(view._from_lat_label(x) for x in atoms(view.lat()))
+        lat_alg = as_lattice(lattice)
+        _, meet_op = _lattice_ops(lat_alg)
+        bot = reduce(meet_op, lat_alg.universe)
+        return tuple(x for x in lat_alg.universe if _covers(lat_alg, meet_op, bot, x))
 
 
-def coatoms(lattice: Any) -> tuple[Any, ...]:
+def coatoms(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[Any, ...]:
     """Coatoms: elements covered by the top."""
-    view = _view(lattice)
-    if view is not None:
-        return tuple(view._from_lat_label(x) for x in coatoms(view.lat()))
-    lat_alg = as_lattice(lattice)
-    top = _top(lat_alg)
-    return tuple(x for x in lat_alg.universe if _covers(lat_alg, x, top))
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return tuple(view._from_lat_label(x) for x in coatoms(view.lat()))
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        top = reduce(join_op, lat_alg.universe)
+        return tuple(x for x in lat_alg.universe if _covers(lat_alg, meet_op, x, top))
 
 
-def upper_covers(lattice: Any, element: Any) -> tuple[Any, ...]:
+def upper_covers(
+    lattice: Any, element: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[Any, ...]:
     """Elements that cover ``element``."""
-    view = _view(lattice)
-    if view is not None:
-        label = view._lat_label(element)
-        return tuple(view._from_lat_label(x) for x in upper_covers(view.lat(), label))
-    lat_alg = as_lattice(lattice)
-    _require_element(lat_alg, element)
-    return tuple(x for x in lat_alg.universe if _covers(lat_alg, element, x))
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            label = view._lat_label(element)
+            return tuple(view._from_lat_label(x) for x in upper_covers(view.lat(), label))
+        lat_alg = as_lattice(lattice)
+        _, meet_op = _lattice_ops(lat_alg)
+        _require_element(lat_alg, element)
+        return tuple(x for x in lat_alg.universe if _covers(lat_alg, meet_op, element, x))
 
 
-def lower_covers(lattice: Any, element: Any) -> tuple[Any, ...]:
+def lower_covers(
+    lattice: Any, element: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[Any, ...]:
     """Elements covered by ``element``."""
-    view = _view(lattice)
-    if view is not None:
-        label = view._lat_label(element)
-        return tuple(view._from_lat_label(x) for x in lower_covers(view.lat(), label))
-    lat_alg = as_lattice(lattice)
-    _require_element(lat_alg, element)
-    return tuple(x for x in lat_alg.universe if _covers(lat_alg, x, element))
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            label = view._lat_label(element)
+            return tuple(view._from_lat_label(x) for x in lower_covers(view.lat(), label))
+        lat_alg = as_lattice(lattice)
+        _, meet_op = _lattice_ops(lat_alg)
+        _require_element(lat_alg, element)
+        return tuple(x for x in lat_alg.universe if _covers(lat_alg, meet_op, x, element))
 
 
-def order(lattice: Any) -> tuple[tuple[Any, Any], ...]:
+def order(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[tuple[Any, Any], ...]:
     """All pairs ``(a, b)`` with ``a ≤ b``."""
-    view = _view(lattice)
-    if view is not None:
-        return tuple(
-            (view._from_lat_label(a), view._from_lat_label(b))
-            for a, b in order(view.lat())
-        )
-    lat_alg = as_lattice(lattice)
-    elems = lat_alg.universe
-    pairs: list[tuple[Any, Any]] = []
-    for a in elems:
-        for b in elems:
-            if leq(lat_alg, a, b):
-                pairs.append((a, b))
-        _checkpoint()
-    return tuple(pairs)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return tuple(
+                (view._from_lat_label(a), view._from_lat_label(b))
+                for a, b in order(view.lat())
+            )
+        lat_alg = as_lattice(lattice)
+        _, meet_op = _lattice_ops(lat_alg)
+        elems = lat_alg.universe
+        pairs: list[tuple[Any, Any]] = []
+        for a in elems:
+            for b in elems:
+                if meet_op(a, b) == a:
+                    pairs.append((a, b))
+            _checkpoint()
+        return tuple(pairs)
 
 
-def covers(lattice: Any) -> tuple[tuple[Any, Any], ...]:
+def covers(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[tuple[Any, Any], ...]:
     """Covering pairs ``(a, b)`` where ``b`` covers ``a``."""
-    view = _view(lattice)
-    if view is not None:
-        return tuple(
-            (view._from_lat_label(a), view._from_lat_label(b))
-            for a, b in covers(view.lat())
-        )
-    lat_alg = as_lattice(lattice)
-    elems = lat_alg.universe
-    pairs: list[tuple[Any, Any]] = []
-    for a in elems:
-        for b in elems:
-            if _covers(lat_alg, a, b):
-                pairs.append((a, b))
-        _checkpoint()
-    return tuple(pairs)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        view = _view(lattice)
+        if view is not None:
+            return tuple(
+                (view._from_lat_label(a), view._from_lat_label(b))
+                for a, b in covers(view.lat())
+            )
+        lat_alg = as_lattice(lattice)
+        _, meet_op = _lattice_ops(lat_alg)
+        elems = lat_alg.universe
+        pairs: list[tuple[Any, Any]] = []
+        for a in elems:
+            for b in elems:
+                if _covers(lat_alg, meet_op, a, b):
+                    pairs.append((a, b))
+            _checkpoint()
+        return tuple(pairs)
 
 
-def hasse_edges(lattice: Any) -> tuple[tuple[Any, Any], ...]:
+def hasse_edges(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> tuple[tuple[Any, Any], ...]:
     """Hasse-diagram edges, as covering pairs ``(lower, upper)``."""
-    return covers(lattice)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        return covers(lattice)
 
 
-def is_distributive(lattice: Any) -> bool:
+def is_distributive(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> bool:
     """Return whether the lattice satisfies the distributive law."""
-    lat_alg = as_lattice(lattice)
-    _checkpoint_force()
-    elems = lat_alg.universe
-    for a in elems:
-        for b in elems:
-            for c in elems:
-                left = meet(lat_alg, a, join(lat_alg, b, c))
-                right = join(lat_alg, meet(lat_alg, a, b), meet(lat_alg, a, c))
-                if left != right:
-                    return False
-            _checkpoint()
-    return True
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        _checkpoint_force()
+        elems = lat_alg.universe
+        for a in elems:
+            for b in elems:
+                for c in elems:
+                    left = meet_op(a, join_op(b, c))
+                    right = join_op(meet_op(a, b), meet_op(a, c))
+                    if left != right:
+                        return False
+                _checkpoint()
+        return True
 
 
-def is_modular(lattice: Any) -> bool:
+def is_modular(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> bool:
     """Return whether the lattice satisfies the modular law."""
-    lat_alg = as_lattice(lattice)
-    _checkpoint_force()
-    elems = lat_alg.universe
-    for a in elems:
-        for b in elems:
-            for c in elems:
-                if not leq(lat_alg, a, c):
-                    continue
-                left = join(lat_alg, a, meet(lat_alg, b, c))
-                right = meet(lat_alg, join(lat_alg, a, b), c)
-                if left != right:
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        _checkpoint_force()
+        elems = lat_alg.universe
+        for a in elems:
+            for b in elems:
+                for c in elems:
+                    if meet_op(a, c) != a:
+                        continue
+                    left = join_op(a, meet_op(b, c))
+                    right = meet_op(join_op(a, b), c)
+                    if left != right:
+                        return False
+                _checkpoint()
+        return True
+
+
+def is_upper_semimodular(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> bool:
+    """Return whether the lattice is upper semimodular."""
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        _checkpoint_force()
+        elems = lat_alg.universe
+        for a in elems:
+            for b in elems:
+                meet_ab = meet_op(a, b)
+                if _covers(lat_alg, meet_op, meet_ab, a) and not _covers(
+                    lat_alg, meet_op, b, join_op(a, b)
+                ):
                     return False
             _checkpoint()
-    return True
+        return True
 
 
-def is_upper_semimodular(lattice: Any) -> bool:
-    """Return whether the lattice is upper semimodular."""
-    lat_alg = as_lattice(lattice)
-    _checkpoint_force()
-    elems = lat_alg.universe
-    for a in elems:
-        for b in elems:
-            meet_ab = meet(lat_alg, a, b)
-            if _covers(lat_alg, meet_ab, a) and not _covers(lat_alg, b, join(lat_alg, a, b)):
-                return False
-        _checkpoint()
-    return True
-
-
-def is_lower_semimodular(lattice: Any) -> bool:
+def is_lower_semimodular(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> bool:
     """Return whether the lattice is lower semimodular."""
-    return is_upper_semimodular(dual(lattice))
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        return is_upper_semimodular(dual(lattice))
 
 
-def is_semimodular(lattice: Any) -> bool:
+def is_semimodular(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> bool:
     """Alias for :func:`is_upper_semimodular`."""
-    return is_upper_semimodular(lattice)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        return is_upper_semimodular(lattice)
 
 
-def dual(lattice: Any) -> Algebra:
+def dual(
+    lattice: Any, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+) -> Algebra:
     """Return the dual lattice, with ``join`` and ``meet`` swapped."""
-    lat_alg = as_lattice(lattice)
-    join_op, meet_op = _lattice_ops(lat_alg)
-    universe = lat_alg.universe
-    name = lat_alg.name
-    dual_name = f"{name}^d" if name else None
-    return _call(
-        Algebra,
-        universe,
-        {
-            "join": _binary_table(universe, meet_op),
-            "meet": _binary_table(universe, join_op),
-        },
-        name=dual_name,
-    )
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        lat_alg = as_lattice(lattice)
+        join_op, meet_op = _lattice_ops(lat_alg)
+        universe = lat_alg.universe
+        name = lat_alg.name
+        dual_name = f"{name}^d" if name else None
+        return _call(
+            Algebra,
+            universe,
+            {
+                "join": _binary_table(universe, meet_op),
+                "meet": _binary_table(universe, join_op),
+            },
+            name=dual_name,
+        )
 
 
 def congruence_representatives(
     algebra: Algebra,
-    congruence: Any | None = None,
+    congruence: Any | None = None, *,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
 ) -> tuple[Any, ...]:
     """Return one representative label from each block of a congruence.
 
     If ``congruence`` is omitted, the zero congruence of ``algebra`` is used,
     so the result is the algebra universe in block order.
     """
-    if not isinstance(algebra, Algebra):
-        raise TypeError("congruence_representatives requires a uacalc.Algebra")
-    con = algebra.con()
-    theta = con.zero() if congruence is None else con._coerce_element(congruence)
-    reps: list[Any] = []
-    for block in theta.blocks:
-        for label in algebra.universe:
-            if _strict_contains(block, label):
-                reps.append(label)
-                break
-    return tuple(reps)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        if not isinstance(algebra, Algebra):
+            raise TypeError("congruence_representatives requires a uacalc.Algebra")
+        con = algebra.con()
+        theta = con.zero() if congruence is None else con._coerce_element(congruence)
+        reps: list[Any] = []
+        for block in theta.blocks:
+            for label in algebra.universe:
+                if _strict_contains(block, label):
+                    reps.append(label)
+                    break
+        return tuple(reps)
 
 
 def from_covers(
@@ -911,21 +1097,23 @@ def from_covers(
     upper_covers: Mapping[Any, Iterable[Any]] | Sequence[Iterable[Any]],
     *,
     name: str | None = None,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
 ) -> Algebra:
     """Build a lattice algebra from a universe and upper covering relation."""
-    labels = tuple(universe)
-    covers_by_index = _normalize_upper_covers(labels, upper_covers)
-    lib = get_lib()
-    ordered = _call(
-        lib.lat.OrderedSet,
-        list(range(len(labels))),
-        covers_by_index,
-        name=name,
-    )
-    basic = _call(lib.lat.BasicLattice.new_from_poset, name or "lattice", ordered)
-    lattice = _algebra_from_basic_lattice(basic, labels, name=name)
-    _require_lattice_algebra(lattice)
-    return lattice
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        labels = tuple(universe)
+        covers_by_index = _normalize_upper_covers(labels, upper_covers)
+        lib = get_lib()
+        ordered = _call(
+            lib.lat.OrderedSet,
+            list(range(len(labels))),
+            covers_by_index,
+            name=name,
+        )
+        basic = _call(lib.lat.BasicLattice.new_from_poset, name or "lattice", ordered)
+        lattice = _algebra_from_basic_lattice(basic, labels, name=name)
+        _require_lattice_algebra(lattice)
+        return lattice
 
 
 def from_poset(
@@ -933,16 +1121,18 @@ def from_poset(
     relation: Mapping[Any, Iterable[Any]] | Sequence[Any],
     *,
     name: str | None = None,
+    timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
 ) -> Algebra:
     """Build a lattice from a poset given as covers or as comparable pairs.
 
     ``relation`` may be the same covering data accepted by :func:`from_covers`,
     or a sequence of pairs ``(a, b)`` meaning ``a ≤ b``.
     """
-    if _looks_like_pairs(relation):
-        covers_map = _covers_from_leq_pairs(tuple(universe), relation)  # type: ignore[arg-type]
-        return from_covers(universe, covers_map, name=name)
-    return from_covers(universe, relation, name=name)  # type: ignore[arg-type]
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        if _looks_like_pairs(relation):
+            covers_map = _covers_from_leq_pairs(tuple(universe), relation)  # type: ignore[arg-type]
+            return from_covers(universe, covers_map, name=name)
+        return from_covers(universe, relation, name=name)  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -1070,31 +1260,15 @@ def _find_op(algebra: Algebra, name: str) -> Any:
     return lowered.get(name.lower())
 
 
-def _bottom(lattice: Algebra) -> Any:
-    elems = lattice.universe
-    candidate = elems[0]
-    for x in elems[1:]:
-        candidate = meet(lattice, candidate, x)
-    return candidate
-
-
-def _top(lattice: Algebra) -> Any:
-    elems = lattice.universe
-    candidate = elems[0]
-    for x in elems[1:]:
-        candidate = join(lattice, candidate, x)
-    return candidate
-
-
-def _covers(lattice: Algebra, lower: Any, upper: Any) -> bool:
-    if _labels_equal(lower, upper) or not leq(lattice, lower, upper):
+def _covers(lattice: Algebra, meet_op: Any, lower: Any, upper: Any) -> bool:
+    if _labels_equal(lower, upper) or meet_op(lower, upper) != lower:
         return False
     for x in lattice.universe:
         if (
             not _labels_equal(x, lower)
             and not _labels_equal(x, upper)
-            and leq(lattice, lower, x)
-            and leq(lattice, x, upper)
+            and meet_op(lower, x) == lower
+            and meet_op(x, upper) == x
         ):
             return False
     return True

@@ -586,8 +586,9 @@ class TestUniverseBoolInt:
             A.eval("id", 1)
         with pytest.raises(ValueError, match="not in the universe"):
             A.eval("id", False)
-        with pytest.raises(ValueError, match="mix bool"):
-            ua.Algebra([0, True], {"id": [0, True]})
+        B = ua.Algebra([0, True], {"id": [0, True]})
+        assert B.eval("id", True) is True
+        assert type(B.eval("id", 0)) is int
 
     def test_colliding_bool_and_int_labels_rejected(self):
         with pytest.raises(ValueError, match="mix bool"):

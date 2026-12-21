@@ -143,6 +143,39 @@ fn reset_all_limits() -> PyResult<()> {
     Ok(())
 }
 
+/// Keep the thread-local budget alive across Python preflight and native calls.
+#[pyclass(unsendable, module = "uacalc_lib")]
+struct ComputationScope {
+    guard: Option<resource::ComputationScope>,
+}
+
+#[pymethods]
+impl ComputationScope {
+    #[new]
+    fn new() -> Self {
+        Self { guard: None }
+    }
+
+    fn __enter__(&mut self) -> PyResult<()> {
+        if self.guard.is_some() {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "computation scope is already active",
+            ));
+        }
+        self.guard = Some(resource::ComputationScope::enter_with_timeout_cap());
+        Ok(())
+    }
+
+    fn __exit__(
+        &mut self,
+        _ty: &Bound<'_, PyAny>,
+        _value: &Bound<'_, PyAny>,
+        _traceback: &Bound<'_, PyAny>,
+    ) {
+        self.guard = None;
+    }
+}
+
 /// Cooperative limit poll for long pure-Python loops (org.uacalc term tables).
 #[pyfunction]
 fn checkpoint(py: Python<'_>) -> PyResult<()> {
@@ -172,6 +205,7 @@ fn resource_limit_kind(exc: &Bound<'_, PyAny>) -> Option<String> {
 }
 
 pub fn register(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<ComputationScope>()?;
     install_signal_hook();
     m.add("ResourceLimitError", py.get_type::<ResourceLimitError>())?;
     m.add_function(wrap_pyfunction!(set_memory_limit, m)?)?;

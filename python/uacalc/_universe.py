@@ -18,13 +18,15 @@ def universe_key(value: Any) -> Any:
     """Return a dict/set key that does not conflate bool-like labels with ints.
 
     Python treats ``True == 1`` and ``False == 0``, and hashes them equally.
-    The same collision happens for ``numpy.bool_``. Integer labels stay as
-    plain ints so the common ``0, …, n-1`` universe remains a cheap lookup.
-    Bool-like labels are stored as ``(bool, bool(value))``.
+    Tag each category so even a tuple label that looks like a boolean
+    key cannot impersonate one. Products and powers can be nested, so
+    distinguish boolean coordinates at every depth.
     """
+    if isinstance(value, tuple):
+        return (tuple, tuple(universe_key(x) for x in value))
     if is_bool_like(value):
-        return (bool, bool(value))
-    return value
+        return (True, bool(value))
+    return (False, value)
 
 
 def validate_universe(universe: Sequence[Any]) -> tuple[Any, ...]:
@@ -33,7 +35,8 @@ def validate_universe(universe: Sequence[Any]) -> tuple[Any, ...]:
         raise TypeError("universe must be a sequence of labels (not str/bytes)")
 
     labels: list[Any] = []
-    seen: set[Any] = set()
+    # Python sets and dictionaries of raw labels must remain unambiguous.
+    seen: dict[Any, bool] = {}
     for item in universe:
         if isinstance(item, (list, dict)):
             raise TypeError(f"universe labels must be hashable, got {type(item).__name__}")
@@ -43,23 +46,15 @@ def validate_universe(universe: Sequence[Any]) -> tuple[Any, ...]:
             raise TypeError(
                 f"universe labels must be hashable, got {type(item).__name__}"
             ) from exc
-        key = universe_key(item)
-        if key in seen:
+        boolean = is_bool_like(item)
+        if item in seen:
+            if seen[item] != boolean:
+                raise ValueError("universe cannot mix bool-like and equal non-bool labels")
             raise ValueError(f"duplicate universe element: {item!r}")
-        seen.add(key)
+        seen[item] = boolean
         labels.append(item)
     if not labels:
         raise ValueError("universe must not be empty")
-    bool_likes = [item for item in labels if is_bool_like(item)]
-    if bool_likes:
-        for item in labels:
-            if is_bool_like(item):
-                continue
-            if item == 0 or item == 1:
-                raise ValueError(
-                    "universe cannot mix bool-like "
-                    f"{bool_likes[0]!r} with non-bool label {item!r} equal to 0 or 1"
-                )
     return tuple(labels)
 
 
@@ -77,7 +72,8 @@ def universes_equal(
     if len(left) != len(right):
         return False
     return all(
-        type(a) is type(b) and a == b for a, b in zip(left, right, strict=True)
+        type(a) is type(b) and universe_key(a) == universe_key(b)
+        for a, b in zip(left, right, strict=True)
     )
 
 

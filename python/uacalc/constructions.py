@@ -196,8 +196,9 @@ def product(
     if len(algebras) < 2:
         raise ValueError("product requires at least two algebras")
     factors = tuple(_require_algebra(alg, what="product factor") for alg in algebras)
-    names = _check_similar(factors)
     with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        # Reading operations can materialize deferred free algebras.
+        names = _check_similar(factors)
         lib = get_lib()
         sizes = [alg.cardinality() for alg in factors]
         card = lib_call(lib.alg.ProductAlgebra.calc_card, sizes)

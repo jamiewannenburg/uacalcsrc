@@ -320,10 +320,9 @@ pub fn set_element_limit(limit: Option<u64>) {
 pub fn set_time_limit(limit: Option<Duration>) {
     with_state(|s| {
         s.time_limit = limit;
-        if limit.is_none() {
-            s.deadline = None;
-        } else if s.scope_depth == 0 {
-            s.deadline = Some(Instant::now() + limit.unwrap());
+        // Reconfiguring a nested call must not erase the running deadline.
+        if s.scope_depth == 0 {
+            s.deadline = limit.map(|duration| Instant::now() + duration);
         }
     });
     // Detach stale parallel budgets left over from limit stress tests.
@@ -418,12 +417,13 @@ impl AllowThreadsResourceGuard {
 
 /// RAII guard: entering depth 0 resets per-computation counters and deadline.
 pub struct ComputationScope {
-    _private: (),
+    previous_deadline: Option<Instant>,
 }
 
 impl ComputationScope {
     pub fn enter() -> Self {
-        with_state(|s| {
+        let previous_deadline = with_state(|s| {
+            let previous = s.deadline;
             if s.scope_depth == 0 {
                 s.memory_used = 0;
                 s.element_count = 0;
@@ -434,8 +434,23 @@ impl ComputationScope {
                     .map(|d| Instant::now() + d);
             }
             s.scope_depth += 1;
+            previous
         });
-        ComputationScope { _private: () }
+        ComputationScope { previous_deadline }
+    }
+
+    /// A nested public call may shorten the enclosing budget, never restart it.
+    pub fn enter_with_timeout_cap() -> Self {
+        let guard = Self::enter();
+        with_state(|s| {
+            if s.scope_depth > 1 {
+                if let Some(duration) = s.time_limit {
+                    let cap = Instant::now() + duration;
+                    s.deadline = Some(s.deadline.map_or(cap, |outer| outer.min(cap)));
+                }
+            }
+        });
+        guard
     }
 }
 
@@ -443,6 +458,9 @@ impl Drop for ComputationScope {
     fn drop(&mut self) {
         with_state(|s| {
             s.scope_depth = s.scope_depth.saturating_sub(1);
+            if s.scope_depth > 0 {
+                s.deadline = self.previous_deadline;
+            }
         });
     }
 }
