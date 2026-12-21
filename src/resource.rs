@@ -460,6 +460,15 @@ impl Drop for ComputationScope {
             s.scope_depth = s.scope_depth.saturating_sub(1);
             if s.scope_depth > 0 {
                 s.deadline = self.previous_deadline;
+                return;
+            }
+            // A finished top-level computation must not leave its expired
+            // deadline for a later checkpoint_force(). Re-arm from the
+            // configured limit so timeout 0 stays immediately expired and a
+            // positive limit starts a fresh window.
+            let expired = matches!(s.deadline, Some(deadline) if Instant::now() >= deadline);
+            if expired {
+                s.deadline = s.time_limit.map(|duration| Instant::now() + duration);
             }
         });
     }
@@ -784,6 +793,30 @@ mod tests {
         drop(_scope);
         set_time_limit(None);
         assert!(checkpoint_entry().is_ok());
+        reset_all_limits();
+    }
+
+    #[test]
+    fn top_level_scope_drop_replaces_expired_deadline() {
+        let _resource_test_guard = test_isolation_guard();
+        reset_all_limits();
+        set_time_limit(Some(Duration::from_millis(30)));
+        let scope = ComputationScope::enter();
+        thread::sleep(Duration::from_millis(50));
+        assert!(matches!(checkpoint_force(), Err(UaError::TimeLimit)));
+        drop(scope);
+        assert!(
+            checkpoint_force().is_ok(),
+            "top-level drop must not leave the expired deadline"
+        );
+
+        set_time_limit(Some(Duration::ZERO));
+        let scope = ComputationScope::enter();
+        drop(scope);
+        assert!(
+            matches!(checkpoint_force(), Err(UaError::TimeLimit)),
+            "a zero time limit stays armed after the scope"
+        );
         reset_all_limits();
     }
 

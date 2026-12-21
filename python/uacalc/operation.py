@@ -16,6 +16,7 @@ from uacalc._universe import (
     label_in_index,
     label_index_map,
     require_in_universe,
+    universe_key,
     universes_equal,
     validate_universe,
 )
@@ -259,6 +260,10 @@ def _normalize_dict_key(
         raise ValueError(f"arity {arity} dict keys must be tuples of universe labels")
     if len(key) != arity:
         raise ValueError(f"dict key {key!r} has length {len(key)}, expected arity {arity}")
+    # Membership is type-strict: `(0, 0)` is not `(False, False)`.
+    for part in key:
+        if not _is_universe_label(part, index):
+            raise ValueError(f"dict key {key!r} is not in the universe")
     return key
 
 
@@ -444,12 +449,15 @@ class Operation:
             arity = _infer_dict_arity(mapping, index=index)
         validate_arity(arity)
 
-        norm: dict[tuple[Any, ...], Any] = {}
+        # universe_key keeps bool and int argument tuples distinct.
+        # Raw tuples compare equal: `(False, False) == (0, 0)`.
+        norm: dict[Any, Any] = {}
         for key, value in mapping.items():
             k = _normalize_dict_key(key, arity, index=index)
-            if k in norm:
+            strict = universe_key(k)
+            if strict in norm:
                 raise ValueError(f"duplicate dict key {k!r}")
-            norm[k] = value
+            norm[strict] = value
 
         expected = n**arity
         if len(norm) != expected:
@@ -461,10 +469,11 @@ class Operation:
         table: list[int] = []
         for idx_tuple in horner_argument_indices(n, arity):
             lookup: tuple[Any, ...] = () if arity == 0 else tuple(u[i] for i in idx_tuple)
-            if lookup not in norm:
+            strict = universe_key(lookup)
+            if strict not in norm:
                 raise ValueError(f"operation {name!r} dict missing entry for {lookup!r}")
             table.append(
-                require_in_universe(norm[lookup], index=index, what="operation dict value")
+                require_in_universe(norm[strict], index=index, what="operation dict value")
             )
         return Operation._from_int_table(name, u, index, arity, table)
 

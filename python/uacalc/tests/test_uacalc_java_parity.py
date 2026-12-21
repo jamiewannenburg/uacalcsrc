@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from live_jython import missing_dependency, require_jython
+from live_jython import require_jython
 
 import uacalc as ua
 
@@ -599,10 +599,7 @@ class TestUniverseBoolInt:
             ua.Algebra([True, Bit.T], {"id": [True, Bit.T]})
 
     def test_numpy_bool_and_int64_labels(self):
-        try:
-            import numpy as np
-        except ImportError as exc:
-            missing_dependency(f"NumPy unavailable: {exc}")
+        np = pytest.importorskip("numpy")
         A = ua.Algebra([0, 1], {"neg": [1, 0]})
         with pytest.raises(ValueError, match="not in the universe"):
             A.eval("neg", np.True_)

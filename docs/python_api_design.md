@@ -361,7 +361,7 @@ python/uacalc/
 ## Packaging notes
 
 - Wheels ship **`uacalc_lib`** (extension) plus pure packages declared in **`[tool.maturin] python-packages`**: **`uacalc`** (public API) and **`org`** (`org.uacalc` shims for parity installs).
-- **`uacalc/tests`** and **`uacalc/examples`** are excluded from wheels via **`[tool.maturin] exclude`** (they remain in the git tree and sdist for developers).
+- Wheels exclude `python/uacalc/tests/**` and `python/uacalc/examples/**` via **`[tool.maturin] exclude`** (they remain in the git tree and sdist for developers).
 - **`uacalc/py.typed`** is included in wheels for PEP 561 typing.
 
 ---
