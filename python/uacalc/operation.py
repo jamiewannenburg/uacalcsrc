@@ -23,6 +23,7 @@ from uacalc._universe import (
 __all__ = ["Operation"]
 
 _OPERATIONS: Any = None
+_MISSING: Any = object()
 
 
 def _lib_operations():
@@ -52,18 +53,31 @@ def _is_universe_label(node: Any, index: dict[Any, int]) -> bool:
     return label_in_index(node, index)
 
 
-def _universe_prelude(
-    universe: Sequence[Any],
-    *,
-    index: dict[Any, int] | None = None,
-) -> tuple[tuple[Any, ...], dict[Any, int]]:
+def _factory_inputs(
+    universe: Any,
+    spec: Any,
+    size: int | None,
+    index: dict[Any, int] | None,
+) -> tuple[tuple[Any, ...], dict[Any, int], Any]:
+    if size is not None:
+        if universe is not _MISSING:
+            raise TypeError("provide either universe or size, not both")
+        if isinstance(size, bool) or not isinstance(size, int):
+            raise TypeError("size must be an int")
+        if size <= 0:
+            raise ValueError("size must be positive")
+        universe = range(size)
+    if universe is _MISSING:
+        raise TypeError("provide universe or size")
+    if spec is _MISSING:
+        raise TypeError("missing operation specification")
     u = validate_universe(universe)
     expected = label_index_map(u)
     if index is None:
-        return u, expected
+        return u, expected, spec
     if index != expected:
         raise ValueError("index does not match universe")
-    return u, index
+    return u, index, spec
 
 
 def _infer_callable_arity(func: Callable[..., Any]) -> int | None:
@@ -357,14 +371,15 @@ class Operation:
     @staticmethod
     def from_func(
         name: str,
-        universe: Sequence[Any],
-        func: Callable[..., Any],
+        universe: Sequence[Any] = _MISSING,
+        func: Callable[..., Any] = _MISSING,
         *,
+        size: int | None = None,
         arity: int | None = None,
         _index: dict[Any, int] | None = None,
     ) -> Operation:
         """Build an operation from a callable on universe labels."""
-        u, index = _universe_prelude(universe, index=_index)
+        u, index, func = _factory_inputs(universe, func, size, _index)
         n = len(u)
         resolved_arity = arity if arity is not None else _infer_callable_arity(func)
         if resolved_arity is None:
@@ -393,14 +408,15 @@ class Operation:
     @staticmethod
     def from_table(
         name: str,
-        universe: Sequence[Any],
-        table: Any,
+        universe: Sequence[Any] = _MISSING,
+        table: Any = _MISSING,
         *,
+        size: int | None = None,
         arity: int | None = None,
         _index: dict[Any, int] | None = None,
     ) -> Operation:
         """Build an operation from a UACalc-style table of universe labels."""
-        u, index = _universe_prelude(universe, index=_index)
+        u, index, table = _factory_inputs(universe, table, size, _index)
         n = len(u)
         resolved = _infer_table_arity(table, n, arity=arity, index=index)
         values = _flatten_user_row_major(table, size=n, arity=resolved, index=index)
@@ -412,14 +428,15 @@ class Operation:
     @staticmethod
     def from_dict(
         name: str,
-        universe: Sequence[Any],
-        mapping: Mapping[Any, Any],
+        universe: Sequence[Any] = _MISSING,
+        mapping: Mapping[Any, Any] = _MISSING,
         *,
+        size: int | None = None,
         arity: int | None = None,
         _index: dict[Any, int] | None = None,
     ) -> Operation:
         """Build an operation from a mapping of argument-label tuples to labels."""
-        u, index = _universe_prelude(universe, index=_index)
+        u, index, mapping = _factory_inputs(universe, mapping, size, _index)
         n = len(u)
         if not mapping:
             raise ValueError(f"operation {name!r} dict mapping is empty")

@@ -315,24 +315,46 @@ class Algebra:
     @classmethod
     def load(cls, path: str | Path) -> Algebra:
         from uacalc._bridge import get_lib
+        from uacalc._label_io import read_labels
 
         read = get_lib().io.read_algebra_file
         raw = lib_call(read, str(path))
+        labels = read_labels(Path(path), raw.cardinality())
+        if labels is not None:
+            labeled = _basic_algebra_type()(raw.name(), list(labels), raw.operations())
+            if raw.description() is not None:
+                labeled.set_description(raw.description())
+            raw = labeled
         return cls.from_uacalc_lib(raw)
 
     def save(self, path: str | Path) -> None:
         from uacalc._bridge import get_lib
 
-        if not _is_default_int_universe(self._universe):
-            warnings.warn(
-                "Saving algebras whose universe is not 0,..,n-1 may not round-trip "
-                "through .ua files on all UACalc readers; universe labels are written "
-                "when supported, but prefer integer default universes for portable files.",
-                UserWarning,
-                stacklevel=2,
-            )
         write_xml = get_lib().io.AlgebraWriter.write_algebra_xml_to_file
-        lib_call(write_xml, self._raw, str(path))
+        if _is_default_int_universe(self._universe):
+            lib_call(write_xml, self._raw, str(path))
+            return
+
+        from shutil import copyfileobj
+        from tempfile import TemporaryDirectory
+
+        from uacalc._label_io import encode_labels
+
+        metadata = encode_labels(self._universe)
+        warnings.warn(
+            "Custom universe labels round-trip with uacalc.load but other .ua "
+            "readers may only see integer indices.",
+            UserWarning,
+            stacklevel=2,
+        )
+        # Stream the native XML unchanged except for the extra instruction.
+        with TemporaryDirectory() as directory:
+            xml = Path(directory) / "algebra.ua"
+            lib_call(write_xml, self._raw, str(xml))
+            with xml.open("rb") as source, Path(path).open("wb") as dest:
+                dest.write(source.readline())
+                dest.write(metadata)
+                copyfileobj(source, dest)
 
     def __repr__(self) -> str:
         n_ops = len(self._operations)

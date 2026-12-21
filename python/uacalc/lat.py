@@ -63,30 +63,22 @@ def _checkpoint_force() -> None:
     _call(get_lib().checkpoint_force)
 
 
-_LIMIT_PHRASES = (
-    "memory limit",
-    "time limit",
-    "size limit",
-    "element limit",
-    "failed to build congruence lattice universe",
-    "failed to build subalgebra lattice universe",
-)
-
-
 def _limit_error_from_message(msg: str, *, current: Any = None, limit: Any = None) -> LimitError | None:
     lower = msg.lower()
-    if "memory limit" in lower:
+    # Rust's Result::expect appends the Debug form of UaError. The lattice
+    # prefix alone can also accompany Interrupted or an unrelated Message.
+    detail = lower
+    if lower.startswith((
+        "failed to build congruence lattice universe: ",
+        "failed to build subalgebra lattice universe: ",
+    )):
+        detail = lower.partition(": ")[2]
+    if detail.startswith(("memory limit exceeded", "memory {")):
         return MemoryLimitError(msg, kind="memory", current=current, limit=limit)
-    if "element limit" in lower or "size limit" in lower:
+    if detail.startswith(("element limit exceeded", "size limit exceeded", "elementlimit {")):
         return SizeLimitError(msg, kind="element", current=current, limit=limit)
-    if "time limit" in lower:
+    if detail in ("time limit exceeded", "timelimit"):
         return TimeLimitError(msg, kind="time", current=current, limit=limit)
-    if "failed to build congruence lattice universe" in lower or "failed to build subalgebra lattice universe" in lower:
-        if "memory" in lower:
-            return MemoryLimitError(msg, kind="memory", current=current, limit=limit)
-        if "time" in lower:
-            return TimeLimitError(msg, kind="time", current=current, limit=limit)
-        return SizeLimitError(msg, kind="element", current=current, limit=limit)
     return None
 
 
@@ -114,37 +106,13 @@ def _translate_phase3_exception(exc: BaseException) -> BaseException:
         limit=getattr(exc, "limit", None),
     )
     name = type(exc).__name__
-    if name == "PanicException" or name == "ResourceLimitError":
-        if mapped is not None:
-            return mapped
-        lower = msg.lower()
-        if any(phrase in lower for phrase in _LIMIT_PHRASES):
-            return SizeLimitError(msg, kind="element")
-        if name == "PanicException":
-            limit_err = _limit_error_from_active_limits(msg)
-            if limit_err is not None:
-                return limit_err
+    # An active budget alone does not establish the cause of a panic.
     if mapped is not None and (
         isinstance(exc, (MemoryError, TimeoutError, ValueError))
         or name in {"OutOfMemoryError", "PanicException", "ResourceLimitError"}
     ):
         return mapped
     return exc
-
-
-def _limit_error_from_active_limits(msg: str) -> LimitError | None:
-    """Map a PanicException to a limit error when a budget is currently set."""
-    lib = get_lib()
-    memory = lib.get_memory_limit()
-    if memory is not None:
-        return MemoryLimitError(msg, kind="memory", limit=memory)
-    elements = lib.get_element_limit()
-    if elements is not None:
-        return SizeLimitError(msg, kind="element", limit=elements)
-    timeout = lib.get_time_limit()
-    if timeout is not None:
-        return TimeLimitError(msg, kind="time", limit=timeout)
-    return None
 
 
 def _call(func, /, *args, **kwargs):
