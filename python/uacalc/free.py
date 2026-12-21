@@ -266,9 +266,10 @@ def _construct_lib_free(
             base_raw,
             num_gens,
             [eq.to_uacalc_lib() for eq in relations],
+            True,
         )
     elif name is None and make_universe and not thin_generators and not decompose:
-        return lib_call(FreeAlgebraLib, base_raw, num_gens)
+        return lib_call(FreeAlgebraLib, base_raw, num_gens, True)
     else:
         raw = lib_call(
             FreeAlgebraLib.new_with_progress,
@@ -277,6 +278,7 @@ def _construct_lib_free(
             make_universe,
             thin_generators,
             decompose,
+            True,
         )
     lib_name = name
     if lib_name is None:
@@ -474,6 +476,7 @@ def find_equation_of_a_not_b(
             a.small_algebra(),
             b.small_algebra(),
             gens,
+            True,
         )
     if equation is None:
         return None

@@ -290,18 +290,6 @@ impl FreeAlgebra
                     gens[0].universe_size(),
                     thinned_gens[0].universe_size()
                 ));
-            } else {
-                println!("thin size = {}", thinned_gens.len());
-                println!(
-                    "thin = [{}]",
-                    thinned_gens
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-                println!("thin coord length = {}", thinned_gens[0].universe_size());
-                println!("gens coord length = {}", gens[0].universe_size());
             }
             gens = thinned_gens;
             let thinned_power = gens
@@ -406,10 +394,17 @@ impl FreeAlgebra
     /// Java exposes this as a later `makeUniverse` step. If the universe is
     /// already present, this is a no-op.
     pub fn compute_universe_safe(&mut self) -> Result<(), String> {
+        self.compute_universe_with_report_safe(None)
+    }
+
+    pub fn compute_universe_with_report_safe(
+        &mut self,
+        report: Option<Arc<dyn ProgressReport>>,
+    ) -> Result<(), String> {
         if self.inner.cardinality() > 0 {
             return Ok(());
         }
-        self.inner.compute_universe(true, None)
+        self.inner.compute_universe(true, report)
     }
 
     /// Setup generators and product algebra.
@@ -457,7 +452,6 @@ impl FreeAlgebra
                     sb
                 ));
             }
-            println!("projs size = {}", projs.len());
             Ok((product_algebra, gens))
         } else {
             // Standard construction
@@ -858,10 +852,9 @@ impl FreeAlgebra
                                 Ok(result_index) => {
                                     arr[i as usize] = result_index;
                                 }
-                                Err(e) => {
+                                Err(_) => {
                                     // If evaluation fails, fall back to identity
                                     // This can happen if the term structure doesn't support evaluation
-                                    eprintln!("WARNING: Could not evaluate term for element {}: {}", i, e);
                                     arr[i as usize] = i;
                                 }
                             }
@@ -947,7 +940,6 @@ impl FreeAlgebra
         if f.inner.gens.is_empty() {
             return Err("free algebra has no generators".to_string());
         }
-        println!("gens v length = {}", f.inner.gens[0].universe_size());
         if let Some(ref report) = report {
             report.add_line(&format!("gens v length = {}", f.inner.gens[0].universe_size()));
         }

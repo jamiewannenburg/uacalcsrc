@@ -283,6 +283,25 @@ pub fn element_limit() -> Option<u64> {
     with_state(|s| s.element_limit)
 }
 
+/// Fail when a completed lattice/universe already exceeds the element budget.
+///
+/// Congruence and subalgebra universes can keep generators and the bottom
+/// element without going through [`try_charge_element`]. Call this with the
+/// kept node count so `max_size` still bounds `|Con(A)|` and `|Sub(A)|`.
+pub fn check_kept_elements(count: u64) -> Result<(), UaError> {
+    let limit = if let Some(shared) = shared_budget_ref() {
+        shared.element_limit
+    } else {
+        element_limit()
+    };
+    if let Some(limit) = limit {
+        if count > limit {
+            return Err(UaError::ElementLimit { count, limit });
+        }
+    }
+    Ok(())
+}
+
 /// Time budget configured for this thread, if any (seconds).
 pub fn time_limit_secs() -> Option<f64> {
     with_state(|s| s.time_limit.map(|d| d.as_secs_f64()))

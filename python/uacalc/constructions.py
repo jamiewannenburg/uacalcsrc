@@ -31,6 +31,7 @@ from uacalc._universe import (
 )
 from uacalc.algebra import Algebra
 from uacalc.errors import SizeLimitError
+from uacalc.limits import _UNSET, call_limits
 from uacalc.operation import Operation
 
 __all__ = [
@@ -50,6 +51,20 @@ def _require_algebra(obj: Any, *, what: str = "algebra") -> Algebra:
     if not isinstance(obj, Algebra):
         raise TypeError(f"{what} must be an Algebra, got {type(obj).__name__}")
     return obj
+
+
+def _enforce_construction_limits(cardinality: int) -> None:
+    """Honor the active element/time budgets for a constructed algebra."""
+    lib = get_lib()
+    lib_call(lib.checkpoint_force)
+    limit = lib.get_element_limit()
+    if limit is not None and cardinality > int(limit):
+        raise SizeLimitError(
+            f"element limit exceeded: kept {cardinality} elements, limit {limit}",
+            kind="element",
+            current=cardinality,
+            limit=limit,
+        )
 
 
 def _guard_table_sizes(cardinality: int, arities: Iterable[int], *, what: str) -> None:
@@ -109,6 +124,7 @@ def _algebra_from_basic(
     """Wrap a table-backed BasicAlgebra with user-facing universe labels."""
     u = validate_universe(universe)
     card = int(lib_call(basic.cardinality))
+    _enforce_construction_limits(card)
     if card != len(u):
         raise ValueError(
             f"universe length {len(u)} does not match algebra cardinality "
@@ -162,76 +178,102 @@ def _horner_tuple_universe(
     return tuple(labels)
 
 
-def product(*algebras: Algebra, name: str | None = None) -> Algebra:
+def product(
+    *algebras: Algebra,
+    name: str | None = None,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
+) -> Algebra:
     """Direct product of two or more similar algebras.
 
     Elements are tuples of factor labels in UACalc Horner index order.
+
+    ``timeout``, ``memory_mb``, and ``max_size`` apply cooperative limits to this
+    call only. Omit a parameter to inherit the current thread limit. Pass
+    ``None`` to clear that dimension for this call.
     """
     if len(algebras) < 2:
         raise ValueError("product requires at least two algebras")
     factors = tuple(_require_algebra(alg, what="product factor") for alg in algebras)
     names = _check_similar(factors)
-    lib = get_lib()
-    sizes = [alg.cardinality() for alg in factors]
-    card = lib_call(lib.alg.ProductAlgebra.calc_card, sizes)
-    if card < 0:
-        raise SizeLimitError(
-            "product cardinality exceeds the UACalc integer size limit"
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        lib = get_lib()
+        sizes = [alg.cardinality() for alg in factors]
+        card = lib_call(lib.alg.ProductAlgebra.calc_card, sizes)
+        if card < 0:
+            raise SizeLimitError(
+                "product cardinality exceeds the UACalc integer size limit"
+            )
+        _enforce_construction_limits(card)
+        _guard_table_sizes(
+            card,
+            (op.arity for op in factors[0].operations.values()),
+            what="product",
         )
-    _guard_table_sizes(
-        card,
-        (op.arity for op in factors[0].operations.values()),
-        what="product",
-    )
-    aligned = [_aligned_basic(alg, names) for alg in factors]
-    prod_name = _default_product_name(factors, name) or ""
-    raw = lib_call(lib.alg.ProductAlgebra, prod_name, aligned)
-    basic = lib_call(raw.to_basic_algebra)
-    universe = _horner_tuple_universe(
-        factors,
-        lambda k: lib_call(raw.get_element_tuple, k),
-        lib_call(raw.cardinality),
-    )
-    return _algebra_from_basic(basic, universe, name=name if name is not None else (prod_name or None))
+        aligned = [_aligned_basic(alg, names) for alg in factors]
+        prod_name = _default_product_name(factors, name) or ""
+        raw = lib_call(lib.alg.ProductAlgebra, prod_name, aligned)
+        basic = lib_call(raw.to_basic_algebra)
+        universe = _horner_tuple_universe(
+            factors,
+            lambda k: lib_call(raw.get_element_tuple, k),
+            lib_call(raw.cardinality),
+        )
+        return _algebra_from_basic(basic, universe, name=name if name is not None else (prod_name or None))
 
 
-def power(algebra: Algebra, n: int, name: str | None = None) -> Algebra:
+def power(
+    algebra: Algebra,
+    n: int,
+    name: str | None = None,
+    *,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
+) -> Algebra:
     """Direct power ``algebra ** n`` for an integer ``n >= 1``.
 
     Elements are ``n``-tuples of labels in UACalc Horner index order.
+
+    ``timeout``, ``memory_mb``, and ``max_size`` apply cooperative limits to this
+    call only. Omit a parameter to inherit the current thread limit. Pass
+    ``None`` to clear that dimension for this call.
     """
     alg = _require_algebra(algebra)
     if isinstance(n, bool) or not isinstance(n, int):
         raise TypeError(f"power must be an int, got {type(n).__name__}")
     if n <= 0:
         raise ValueError(f"power must be a positive integer, got {n}")
-    lib = get_lib()
-    card = lib_call(lib.alg.ProductAlgebra.calc_card, [alg.cardinality()] * n)
-    if card < 0:
-        raise SizeLimitError(
-            "power cardinality exceeds the UACalc integer size limit"
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        lib = get_lib()
+        card = lib_call(lib.alg.ProductAlgebra.calc_card, [alg.cardinality()] * n)
+        if card < 0:
+            raise SizeLimitError(
+                "power cardinality exceeds the UACalc integer size limit"
+            )
+        _enforce_construction_limits(card)
+        _guard_table_sizes(
+            card,
+            (op.arity for op in alg.operations.values()),
+            what="power",
         )
-    _guard_table_sizes(
-        card,
-        (op.arity for op in alg.operations.values()),
-        what="power",
-    )
-    power_name = name
-    if power_name is None and alg.name:
-        power_name = f"{alg.name}^{n}"
-    raw = lib_call(
-        lib.alg.PowerAlgebra.new_with_name,
-        power_name or "",
-        alg.small_algebra(),
-        n,
-    )
-    basic = lib_call(raw.to_basic_algebra)
-    universe = _horner_tuple_universe(
-        (alg,) * n,
-        lambda k: lib_call(raw.get_element_tuple, k),
-        lib_call(raw.cardinality),
-    )
-    return _algebra_from_basic(basic, universe, name=power_name)
+        power_name = name
+        if power_name is None and alg.name:
+            power_name = f"{alg.name}^{n}"
+        raw = lib_call(
+            lib.alg.PowerAlgebra.new_with_name,
+            power_name or "",
+            alg.small_algebra(),
+            n,
+        )
+        basic = lib_call(raw.to_basic_algebra)
+        universe = _horner_tuple_universe(
+            (alg,) * n,
+            lambda k: lib_call(raw.get_element_tuple, k),
+            lib_call(raw.cardinality),
+        )
+        return _algebra_from_basic(basic, universe, name=power_name)
 
 
 def _is_lib_partition(obj: Any) -> bool:
@@ -371,22 +413,35 @@ def _assert_congruence(algebra: Algebra, partition: Any) -> None:
         raise ValueError("partition is not a congruence of the algebra")
 
 
-def quotient(algebra: Algebra, congruence: Any, *, name: str | None = None) -> Algebra:
+def quotient(
+    algebra: Algebra,
+    congruence: Any,
+    *,
+    name: str | None = None,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
+) -> Algebra:
     """Quotient of ``algebra`` by a congruence.
 
     ``congruence`` may be a sequence of blocks of labels, a mapping from labels
     to block ids, a UACalc partition string, or a ``uacalc_lib`` ``Partition``.
     Quotient elements are the parent labels of the block representatives.
+
+    ``timeout``, ``memory_mb``, and ``max_size`` apply cooperative limits to this
+    call only. Omit a parameter to inherit the current thread limit. Pass
+    ``None`` to clear that dimension for this call.
     """
     alg = _require_algebra(algebra)
-    partition = _partition_from_congruence(alg, congruence)
-    _assert_congruence(alg, partition)
-    lib = get_lib()
-    quot_name = name if name is not None else (alg.name or "")
-    raw = lib_call(lib.alg.QuotientAlgebra, quot_name, alg.small_algebra(), partition)
-    basic = lib_call(raw.to_basic_algebra)
-    labels = tuple(alg.universe[int(rep)] for rep in lib_call(raw.representatives))
-    return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        partition = _partition_from_congruence(alg, congruence)
+        _assert_congruence(alg, partition)
+        lib = get_lib()
+        quot_name = name if name is not None else (alg.name or "")
+        raw = lib_call(lib.alg.QuotientAlgebra, quot_name, alg.small_algebra(), partition)
+        basic = lib_call(raw.to_basic_algebra)
+        labels = tuple(alg.universe[int(rep)] for rep in lib_call(raw.representatives))
+        return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
 
 
 def _as_label_sequence(algebra: Algebra, items: Any, *, what: str) -> list[Any]:
@@ -440,21 +495,29 @@ def subalgebra(
     *,
     closed: bool = False,
     name: str | None = None,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
 ) -> Algebra:
     """Subalgebra generated by ``generators``.
 
     By default ``generators`` is closed under the operations of ``algebra``.
     Pass ``closed=True`` when ``generators`` is already a subuniverse.
     Elements keep the parent labels, ordered by parent index.
+
+    ``timeout``, ``memory_mb``, and ``max_size`` apply cooperative limits to this
+    call only. Omit a parameter to inherit the current thread limit. Pass
+    ``None`` to clear that dimension for this call.
     """
     alg = _require_algebra(algebra)
-    indices = _subuniverse_indices(alg, generators, closed=closed)
-    lib = get_lib()
-    sub_name = name if name is not None else (alg.name or "")
-    raw = lib_call(lib.alg.Subalgebra, sub_name, alg.small_algebra(), indices)
-    basic = lib_call(raw.to_basic_algebra)
-    labels = tuple(alg.universe[int(i)] for i in lib_call(raw.get_subuniverse_array))
-    return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        indices = _subuniverse_indices(alg, generators, closed=closed)
+        lib = get_lib()
+        sub_name = name if name is not None else (alg.name or "")
+        raw = lib_call(lib.alg.Subalgebra, sub_name, alg.small_algebra(), indices)
+        basic = lib_call(raw.to_basic_algebra)
+        labels = tuple(alg.universe[int(i)] for i in lib_call(raw.get_subuniverse_array))
+        return _algebra_from_basic(basic, labels, name=name if name is not None else alg.name)
 
 
 def _operation_belongs_to(algebra: Algebra, op: Operation) -> bool:
@@ -534,23 +597,32 @@ def subdirect_product(
     *algebras: Algebra,
     generators: Any,
     name: str | None = None,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
 ) -> Algebra:
-    """Subdirect product: a subalgebra of the direct product that projects onto each factor."""
+    """Subdirect product: a subalgebra of the direct product that projects onto each factor.
+
+    ``timeout``, ``memory_mb``, and ``max_size`` apply cooperative limits to this
+    call only. Omit a parameter to inherit the current thread limit. Pass
+    ``None`` to clear that dimension for this call.
+    """
     if len(algebras) < 2:
         raise ValueError("subdirect_product requires at least two algebras")
     factors = tuple(_require_algebra(alg, what="subdirect factor") for alg in algebras)
-    prod = product(*factors, name=name)
-    gens = _as_label_sequence(prod, generators, what="generators")
-    tuples = [_as_product_tuple(g, len(factors)) for g in gens]
-    sub = subalgebra(prod, tuples, name=name)
-    for i, factor in enumerate(factors):
-        projected = {elem[i] for elem in sub.universe}
-        missing = [label for label in factor.universe if label not in projected]
-        if missing:
-            raise ValueError(
-                f"subalgebra is not subdirect: projection {i} misses {missing!r}"
-            )
-    return sub
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        prod = product(*factors, name=name)
+        gens = _as_label_sequence(prod, generators, what="generators")
+        tuples = [_as_product_tuple(g, len(factors)) for g in gens]
+        sub = subalgebra(prod, tuples, name=name)
+        for i, factor in enumerate(factors):
+            projected = {elem[i] for elem in sub.universe}
+            missing = [label for label in factor.universe if label not in projected]
+            if missing:
+                raise ValueError(
+                    f"subalgebra is not subdirect: projection {i} misses {missing!r}"
+                )
+        return sub
 
 
 def _resolve_phi(algebra: Algebra, phi: Any) -> Callable[[Any], Any]:
@@ -575,48 +647,57 @@ def homomorphic_image(
     phi: Any,
     *,
     name: str | None = None,
+    timeout: Any = _UNSET,
+    memory_mb: Any = _UNSET,
+    max_size: Any = _UNSET,
 ) -> Algebra:
     """Image of ``algebra`` under a homomorphism ``phi``.
 
     ``phi`` is a callable or mapping on universe labels. The kernel must be a
     congruence; image labels are the values of ``phi`` on block representatives.
+
+    ``timeout``, ``memory_mb``, and ``max_size`` apply cooperative limits to this
+    call only. Omit a parameter to inherit the current thread limit. Pass
+    ``None`` to clear that dimension for this call.
     """
     alg = _require_algebra(algebra)
-    fun = _resolve_phi(alg, phi)
-    buckets: dict[Any, list[Any]] = {}
-    for label in alg.universe:
-        try:
-            image = fun(label)
-            hash(image)
-        except TypeError as exc:
-            raise TypeError(
-                f"homomorphism image of {label!r} must be hashable"
-            ) from exc
-        buckets.setdefault(image, []).append(label)
+    with call_limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+        fun = _resolve_phi(alg, phi)
+        buckets: dict[Any, list[Any]] = {}
+        for label in alg.universe:
+            try:
+                image = fun(label)
+                hash(image)
+            except TypeError as exc:
+                raise TypeError(
+                    f"homomorphism image of {label!r} must be hashable"
+                ) from exc
+            buckets.setdefault(image, []).append(label)
 
-    kernel = quotient(alg, list(buckets.values()))
-    relabel = {
-        rep: fun(rep)
-        for rep in kernel.universe
-    }
-    new_universe = tuple(relabel[rep] for rep in kernel.universe)
-    # Rebuild operations on image labels.
-    op_map: dict[str, Operation] = {}
-    for op_name, op in kernel.operations.items():
-        def make_fun(operation: Operation = op) -> Callable[..., Any]:
-            def induced(*args: Any) -> Any:
-                pre = []
-                inv = {relabel[rep]: rep for rep in kernel.universe}
-                for arg in args:
-                    if arg not in inv:
-                        raise ValueError(f"{arg!r} is not in the image universe")
-                    pre.append(inv[arg])
-                return relabel[operation(*pre)]
+        kernel = quotient(alg, list(buckets.values()))
+        relabel = {
+            rep: fun(rep)
+            for rep in kernel.universe
+        }
+        new_universe = tuple(relabel[rep] for rep in kernel.universe)
+        # Rebuild operations on image labels.
+        op_map: dict[str, Operation] = {}
+        for op_name, op in kernel.operations.items():
+            def make_fun(operation: Operation = op) -> Callable[..., Any]:
+                def induced(*args: Any) -> Any:
+                    pre = []
+                    inv = {relabel[rep]: rep for rep in kernel.universe}
+                    for arg in args:
+                        if arg not in inv:
+                            raise ValueError(f"{arg!r} is not in the image universe")
+                        pre.append(inv[arg])
+                    return relabel[operation(*pre)]
 
-            return induced
+                return induced
 
-        op_map[op_name] = Operation.from_func(
-            op_name, new_universe, make_fun(), arity=op.arity
-        )
-    image_name = name if name is not None else alg.name
-    return Algebra(new_universe, list(op_map.values()), name=image_name)
+            op_map[op_name] = Operation.from_func(
+                op_name, new_universe, make_fun(), arity=op.arity
+            )
+        image_name = name if name is not None else alg.name
+        _enforce_construction_limits(len(new_universe))
+        return Algebra(new_universe, list(op_map.values()), name=image_name)

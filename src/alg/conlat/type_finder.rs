@@ -248,7 +248,11 @@ where
         checkpoint_entry().map_err(|e| e.to_string())?;
         
         let mut type_set = HashSet::new();
-        let join_irr = self.con.join_irreducibles().to_vec();
+        let join_irr = self
+            .con
+            .join_irreducibles_checked()
+            .map_err(|e| e.to_string())?
+            .to_vec();
         for par in &join_irr {
             checkpoint().map_err(|e| e.to_string())?;
             let typ = self.find_type(par)?;

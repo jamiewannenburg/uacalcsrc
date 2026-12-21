@@ -14,11 +14,21 @@ use pyo3::prelude::*;
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::types::{PyAny, PyTuple};
 use std::collections::HashMap;
+use std::sync::Arc;
 use uacalc::alg::{Algebra, SmallAlgebra};
+use uacalc::progress::{NoOpProgressReport, ProgressReport};
 use uacalc::util::int_array::{IntArray, IntArrayTrait};
 
 fn free_py_err(py: Python<'_>, err: String) -> PyErr {
     crate::resource::limit_string_to_py(&err, py)
+}
+
+fn progress_report(quiet: bool) -> Option<Arc<dyn ProgressReport>> {
+    if quiet {
+        Some(Arc::new(NoOpProgressReport))
+    } else {
+        None
+    }
 }
 
 /// Python wrapper for FreeAlgebra
@@ -26,6 +36,7 @@ fn free_py_err(py: Python<'_>, err: String) -> PyErr {
 pub struct PyFreeAlgebra {
     inner: uacalc::alg::FreeAlgebra,
     element_map: Option<PyUniverseMap>,
+    quiet: bool,
 }
 
 impl PyFreeAlgebra {
@@ -86,14 +97,36 @@ impl PyFreeAlgebra {
     /// Raises:
     ///     ValueError: If construction fails
     #[new]
-    fn new(py: Python<'_>, base: &PyBasicAlgebra, number_of_gens: i32) -> PyResult<Self> {
+    #[pyo3(signature = (base, number_of_gens, quiet=false))]
+    fn new(
+        py: Python<'_>,
+        base: &PyBasicAlgebra,
+        number_of_gens: i32,
+        quiet: bool,
+    ) -> PyResult<Self> {
         let rust_base =
             Box::new(base.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
 
-        match uacalc::alg::FreeAlgebra::new_safe(rust_base, number_of_gens) {
+        let built = if quiet {
+            let name = format!("Free({}, {})", number_of_gens, base.inner.name());
+            uacalc::alg::FreeAlgebra::new_with_name_progress_safe(
+                name,
+                rust_base,
+                number_of_gens,
+                true,
+                false,
+                false,
+                None,
+                progress_report(true),
+            )
+        } else {
+            uacalc::alg::FreeAlgebra::new_safe(rust_base, number_of_gens)
+        };
+        match built {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
                 element_map: base.element_map().cloned(),
+                quiet,
             }),
             Err(e) => Err(free_py_err(py, e)),
         }
@@ -109,19 +142,31 @@ impl PyFreeAlgebra {
     /// Raises:
     ///     ValueError: If construction fails
     #[staticmethod]
+    #[pyo3(signature = (name, base, number_of_gens, quiet=false))]
     fn new_with_name(
         py: Python<'_>,
         name: String,
         base: &PyBasicAlgebra,
         number_of_gens: i32,
+        quiet: bool,
     ) -> PyResult<Self> {
         let rust_base =
             Box::new(base.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
 
-        match uacalc::alg::FreeAlgebra::new_with_name_safe(name, rust_base, number_of_gens) {
+        match uacalc::alg::FreeAlgebra::new_with_name_progress_safe(
+            name,
+            rust_base,
+            number_of_gens,
+            true,
+            false,
+            false,
+            None,
+            progress_report(quiet),
+        ) {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
                 element_map: base.element_map().cloned(),
+                quiet,
             }),
             Err(e) => Err(free_py_err(py, e)),
         }
@@ -139,6 +184,7 @@ impl PyFreeAlgebra {
     /// Raises:
     ///     ValueError: If construction fails
     #[staticmethod]
+    #[pyo3(signature = (base, number_of_gens, make_universe, thin_gens, decompose, quiet=false))]
     fn new_with_progress(
         py: Python<'_>,
         base: &PyBasicAlgebra,
@@ -146,6 +192,7 @@ impl PyFreeAlgebra {
         make_universe: bool,
         thin_gens: bool,
         decompose: bool,
+        quiet: bool,
     ) -> PyResult<Self> {
         let rust_base =
             Box::new(base.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
@@ -159,7 +206,7 @@ impl PyFreeAlgebra {
             thin_gens,
             decompose,
             None,
-            None,
+            progress_report(quiet),
         ) {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
@@ -169,6 +216,7 @@ impl PyFreeAlgebra {
                 } else {
                     base.element_map().cloned()
                 },
+                quiet,
             }),
             Err(e) => Err(free_py_err(py, e)),
         }
@@ -184,11 +232,13 @@ impl PyFreeAlgebra {
     /// Raises:
     ///     ValueError: If construction fails
     #[staticmethod]
+    #[pyo3(signature = (base, number_of_gens, relations, quiet=false))]
     fn new_with_relations(
         py: Python<'_>,
         base: &PyBasicAlgebra,
         number_of_gens: i32,
         relations: Vec<PyEquation>,
+        quiet: bool,
     ) -> PyResult<Self> {
         let rust_base =
             Box::new(base.inner.clone()) as Box<dyn uacalc::alg::SmallAlgebra<UniverseItem = i32>>;
@@ -199,12 +249,13 @@ impl PyFreeAlgebra {
             rust_base,
             number_of_gens,
             rust_relations,
-            None,
+            progress_report(quiet),
         ) {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
                 // Relations use SI decomposition, so coordinates are factor indices.
                 element_map: None,
+                quiet,
             }),
             Err(e) => Err(free_py_err(py, e)),
         }
@@ -212,8 +263,9 @@ impl PyFreeAlgebra {
 
     /// Compute the universe of a free algebra built with ``make_universe=False``.
     fn compute_universe(&mut self, py: Python<'_>) -> PyResult<()> {
+        let report = progress_report(self.quiet);
         self.inner
-            .compute_universe_safe()
+            .compute_universe_with_report_safe(report)
             .map_err(|e| free_py_err(py, e))
     }
 
@@ -270,6 +322,7 @@ impl PyFreeAlgebra {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
                 element_map: base.element_map().cloned(),
+                quiet: false,
             }),
             Err(e) => Err(free_py_err(py, e)),
         }
@@ -291,6 +344,7 @@ impl PyFreeAlgebra {
             Ok(inner) => Ok(PyFreeAlgebra {
                 inner,
                 element_map: None,
+                quiet: false,
             }),
             Err(e) => Err(free_py_err(py, e)),
         }
@@ -306,16 +360,23 @@ impl PyFreeAlgebra {
     /// Returns:
     ///     Optional[Equation]: The equation, or None if not found
     #[staticmethod]
+    #[pyo3(signature = (a, b, b_gens, quiet=false))]
     fn find_equation_of_a_not_b(
         py: Python<'_>,
         a: &PyBasicAlgebra,
         b: &PyBasicAlgebra,
         b_gens: Vec<i32>,
+        quiet: bool,
     ) -> PyResult<Option<PyEquation>> {
         let a_boxed = a.clone_box();
         let b_boxed = b.clone_box();
 
-        match uacalc::alg::FreeAlgebra::find_equation_of_a_not_b(a_boxed, b_boxed, b_gens) {
+        match uacalc::alg::FreeAlgebra::find_equation_of_a_not_b_with_report(
+            a_boxed,
+            b_boxed,
+            b_gens,
+            progress_report(quiet),
+        ) {
             Ok(Some(eq)) => Ok(Some(PyEquation { inner: eq })),
             Ok(None) => Ok(None),
             Err(e) => Err(free_py_err(py, e)),

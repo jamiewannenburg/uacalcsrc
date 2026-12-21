@@ -222,8 +222,7 @@ impl CongruenceLattice<Partition> {
                 Ok(basic_lat) => {
                     self.basic_lat = Some(basic_lat);
                 }
-                Err(e) => {
-                    eprintln!("Failed to create BasicLattice: {}", e);
+                Err(_) => {
                     return None;
                 }
             }
@@ -338,38 +337,48 @@ where
     
     /// Check if the lattice is smaller than the given size.
     pub fn is_smaller_than(&mut self, size: usize) -> bool {
+        self.is_smaller_than_checked(size)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn is_smaller_than_checked(
+        &mut self,
+        size: usize,
+    ) -> Result<bool, crate::resource::UaError> {
         if let Some(ref univ) = self.universe {
-            return univ.len() < size;
+            return Ok(univ.len() < size);
         }
-        
+
         if let Some(ref jis) = self.join_irreducibles {
             if jis.len() >= size {
-                return false;
+                return Ok(false);
             }
         }
-        
-        if self.make_universe_with_limit(size).is_err() {
-            self.universe = None;
-            return false;
-        }
+
+        self.make_universe_with_limit_checked(size)?;
         if self.universe.is_none() {
-            return false;
+            return Ok(false);
         }
-        
-        true
+
+        Ok(true)
     }
     
     /// Check if the lattice is drawable (small enough).
     pub fn is_drawable(&mut self) -> bool {
+        self.is_drawable_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn is_drawable_checked(&mut self) -> Result<bool, crate::resource::UaError> {
         if let Some(ref univ) = self.universe {
-            return univ.len() <= MAX_DRAWABLE_SIZE;
+            return Ok(univ.len() <= MAX_DRAWABLE_SIZE);
         }
-        
+
         if self.size_computed > 0 {
-            return false;
+            return Ok(false);
         }
-        
-        self.is_smaller_than(MAX_DRAWABLE_SIZE + 1)
+
+        self.is_smaller_than_checked(MAX_DRAWABLE_SIZE + 1)
     }
 }
 
@@ -427,6 +436,9 @@ where
     }
 
     pub fn cg_checked(&mut self, a: usize, b: usize) -> Result<Partition, crate::resource::UaError> {
+        use crate::resource::{checkpoint_entry, ComputationScope};
+        let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
         if a == b {
             return Ok(self.zero());
         }
@@ -498,6 +510,7 @@ where
                     
                     // Increment through all possible arguments, varying all positions except 'index'
                     loop {
+                        checkpoint()?;
                         arg[index as usize] = x as i32;
                         let r_val = match op.int_value_at(&arg) {
                             Ok(val) => val as usize,
@@ -620,6 +633,9 @@ where
     }
 
     pub fn cg_partition_checked(&self, init_part: &Partition) -> Result<Partition, crate::resource::UaError> {
+        use crate::resource::{checkpoint_entry, ComputationScope};
+        let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
         let mut ans = vec![0_i32; self.alg_size];
         let init_array = init_part.to_array();
         ans.copy_from_slice(&init_array);
@@ -657,17 +673,24 @@ where
     fn clear_con_lattice_computation_caches(&mut self) {
         self.universe = None;
         self.size_computed = 0;
+        self.atoms = None;
+        self.meet_irreducibles = None;
+        self.upper_covers_map = None;
+        self.permutability_level = -1;
+        self.permutability_level_witnesses = None;
         self.clear_principals_cache();
         self.clear_join_irreducibles_cache();
     }
 
     pub fn make_principals(&mut self) {
-        let _ = self.make_principals_checked();
+        self.make_principals_checked()
+            .unwrap_or_else(|e| panic!("{}", e));
     }
 
     pub fn make_principals_checked(&mut self) -> Result<(), crate::resource::UaError> {
-        use crate::resource::{charge_kept_partition, checkpoint, ComputationScope};
+        use crate::resource::{charge_kept_partition, checkpoint, checkpoint_entry, ComputationScope};
         let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
         let mut pc_id_map: HashMap<Partition, Partition> = HashMap::new();
         let mut principals = Vec::new();
         let mut lookup = HashMap::new();
@@ -786,6 +809,7 @@ where
             .ok_or_else(|| crate::resource::UaError::message("join irreducibles not available"))?;
         let mut univ: Vec<Partition> = jis.clone();
         let mut hash: HashSet<Partition> = jis.iter().cloned().collect();
+        crate::resource::check_kept_elements(univ.len() as u64)?;
 
         self.size_computed = univ.len();
         let size = jis.len();
@@ -811,12 +835,16 @@ where
                     charge_kept_partition(self.alg_size)?;
                     hash.insert(join.clone());
                     univ.push(join);
+                    crate::resource::check_kept_elements(univ.len() as u64)?;
                 }
             }
         }
 
-        hash.insert(self.zero_cong.clone());
-        univ.insert(0, self.zero_cong.clone());
+        if hash.insert(self.zero_cong.clone()) {
+            charge_kept_partition(self.alg_size)?;
+            univ.insert(0, self.zero_cong.clone());
+        }
+        crate::resource::check_kept_elements(univ.len() as u64)?;
 
         self.universe = Some(univ);
         Ok(())
@@ -904,11 +932,14 @@ where
     /// A congruence is join irreducible if it cannot be expressed as the
     /// join of two strictly smaller congruences.
     pub fn make_join_irreducibles(&mut self) {
-        let _ = self.make_join_irreducibles_checked();
+        self.make_join_irreducibles_checked()
+            .unwrap_or_else(|e| panic!("{}", e));
     }
 
     pub fn make_join_irreducibles_checked(&mut self) -> Result<(), crate::resource::UaError> {
-        use crate::resource::checkpoint;
+        use crate::resource::{checkpoint, checkpoint_entry, ComputationScope};
+        let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
         if !self.principals_made {
             self.make_principals_checked()?;
         }
@@ -959,15 +990,25 @@ where
         Ok(())
     }
     
+    /// Join irreducibles with resource limits; clears partial JI caches on failure.
+    pub fn join_irreducibles_checked(
+        &mut self,
+    ) -> Result<&Vec<Partition>, crate::resource::UaError> {
+        if self.join_irreducibles.is_none() {
+            self.make_join_irreducibles_checked()?;
+        }
+        self.join_irreducibles
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("join irreducibles not available"))
+    }
+
     /// Get the join irreducible congruences.
     ///
     /// # Returns
     /// A list of join irreducible congruences (sorted by rank)
     pub fn join_irreducibles(&mut self) -> &Vec<Partition> {
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles_checked().unwrap_or_else(|e| panic!("{}", e));
-        }
-        self.join_irreducibles.as_ref().unwrap()
+        self.join_irreducibles_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
     }
     
     /// Check if a partition is join irreducible.
@@ -978,12 +1019,20 @@ where
     /// # Returns
     /// `true` if the partition is join irreducible, `false` otherwise
     pub fn join_irreducible(&mut self, part: &Partition) -> bool {
-        // Ensure join irreducibles are computed
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-        
-        self.lower_cover_of_jis.as_ref().unwrap().contains_key(part)
+        self.join_irreducible_checked(part)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn join_irreducible_checked(
+        &mut self,
+        part: &Partition,
+    ) -> Result<bool, crate::resource::UaError> {
+        self.join_irreducibles_checked()?;
+        Ok(self
+            .lower_cover_of_jis
+            .as_ref()
+            .map(|map| map.contains_key(part))
+            .unwrap_or(false))
     }
     
     /// Get the lower cover of a join irreducible element.
@@ -995,42 +1044,58 @@ where
     /// * `Some(partition)` - The lower cover if beta is join irreducible
     /// * `None` - If beta is not join irreducible or is zero
     pub fn lower_star(&mut self, beta: &Partition) -> Option<Partition> {
+        self.lower_star_checked(beta)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn lower_star_checked(
+        &mut self,
+        beta: &Partition,
+    ) -> Result<Option<Partition>, crate::resource::UaError> {
         if self.join_irreducibles.is_some() {
-            return self.lower_cover_of_jis.as_ref().and_then(|map| map.get(beta).cloned());
+            return Ok(self
+                .lower_cover_of_jis
+                .as_ref()
+                .and_then(|map| map.get(beta).cloned()));
         }
-        
+
         if beta == &self.zero() {
-            return None;
+            return Ok(None);
         }
-        
+
         let mut alpha = self.zero();
         let blocks = beta.get_blocks();
-        
+
         for block in blocks {
             for j in 0..block.len() {
                 for k in (j + 1)..block.len() {
-                    let par = self.cg(block[j], block[k]);
+                    crate::resource::checkpoint()?;
+                    let par = self.cg_checked(block[j], block[k])?;
                     if beta != &par {
-                        alpha = alpha.join(&par).unwrap();
+                        alpha = alpha
+                            .join(&par)
+                            .map_err(crate::resource::UaError::message)?;
                     }
                     if beta == &alpha {
-                        return None;
+                        return Ok(None);
                     }
                 }
             }
         }
-        
-        Some(alpha)
+
+        Ok(Some(alpha))
     }
     
     /// Compute the atoms of the lattice.
     ///
     /// An atom is a minimal non-zero element.
     pub fn make_atoms(&mut self) {
-        let _ = self.make_atoms_checked();
+        self.make_atoms_checked()
+            .unwrap_or_else(|e| panic!("{}", e));
     }
 
     pub fn make_atoms_checked(&mut self) -> Result<(), crate::resource::UaError> {
+        crate::resource::checkpoint_entry()?;
         if self.join_irreducibles.is_none() {
             self.make_join_irreducibles_checked()?;
         }
@@ -1062,10 +1127,8 @@ where
     
     /// Get the atoms of the lattice.
     pub fn atoms(&mut self) -> &Vec<Partition> {
-        if self.atoms.is_none() {
-            self.make_atoms();
-        }
-        self.atoms.as_ref().unwrap()
+        self.atoms_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
     }
 
     pub fn atoms_checked(&mut self) -> Result<&Vec<Partition>, crate::resource::UaError> {
@@ -1079,38 +1142,63 @@ where
     
     /// Compute the meet irreducible congruences.
     pub fn make_meet_irreducibles(&mut self) {
-        // Ensure universe is computed
+        self.make_meet_irreducibles_checked()
+            .unwrap_or_else(|e| panic!("{}", e));
+    }
+
+    pub fn make_meet_irreducibles_checked(&mut self) -> Result<(), crate::resource::UaError> {
+        use crate::resource::{checkpoint, checkpoint_entry, ComputationScope};
+        let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
+
         if self.universe.is_none() {
-            self.make_universe();
+            self.make_universe_with_limit_checked(usize::MAX)?;
         }
-        
-        // Ensure upper covers are computed
         if self.upper_covers_map.is_none() {
-            self.make_upper_covers();
+            self.make_upper_covers_checked()?;
         }
-        
-        let univ = self.universe.as_ref().unwrap();
-        let uc_map = self.upper_covers_map.as_ref().unwrap();
-        
+
         let mut mis = Vec::new();
-        
-        for elem in univ {
-            if let Some(ucs) = uc_map.get(elem) {
-                if ucs.len() == 1 {
-                    mis.push(elem.clone());
+        {
+            let univ = self.universe.as_ref().ok_or_else(|| {
+                crate::resource::UaError::message("congruence lattice universe missing")
+            })?;
+            let uc_map = self.upper_covers_map.as_ref().ok_or_else(|| {
+                crate::resource::UaError::message("upper covers not available")
+            })?;
+            for elem in univ {
+                checkpoint()?;
+                if let Some(ucs) = uc_map.get(elem) {
+                    if ucs.len() == 1 {
+                        mis.push(elem.clone());
+                    }
                 }
             }
         }
-        
+
         self.meet_irreducibles = Some(mis);
+        Ok(())
+    }
+
+    /// Meet irreducibles with resource limits.
+    pub fn meet_irreducibles_checked(
+        &mut self,
+    ) -> Result<&Vec<Partition>, crate::resource::UaError> {
+        if self.meet_irreducibles.is_none() {
+            if let Err(e) = self.make_meet_irreducibles_checked() {
+                self.meet_irreducibles = None;
+                return Err(e);
+            }
+        }
+        self.meet_irreducibles
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("meet irreducibles not available"))
     }
     
     /// Get the meet irreducible congruences.
     pub fn meet_irreducibles(&mut self) -> &Vec<Partition> {
-        if self.meet_irreducibles.is_none() {
-            self.make_meet_irreducibles();
-        }
-        self.meet_irreducibles.as_ref().unwrap()
+        self.meet_irreducibles_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
     }
     
     /// Get the join irreducible congruences as an OrderedSet.
@@ -1118,7 +1206,10 @@ where
     /// # Returns
     /// An OrderedSet containing the join irreducible elements with their order relations
     pub fn join_irreducibles_po(&mut self) -> Result<crate::lat::ordered_set::OrderedSet<Partition>, String> {
-        let jis = self.join_irreducibles().clone();
+        let jis = self
+            .join_irreducibles_checked()
+            .map_err(|e| e.to_string())?
+            .clone();
         self.make_ordered_set_from_subset(&jis, "JoinIrreducibles".to_string())
     }
     
@@ -1127,7 +1218,10 @@ where
     /// # Returns
     /// An OrderedSet containing the meet irreducible elements with their order relations
     pub fn meet_irreducibles_po(&mut self) -> Result<crate::lat::ordered_set::OrderedSet<Partition>, String> {
-        let mis = self.meet_irreducibles().clone();
+        let mis = self
+            .meet_irreducibles_checked()
+            .map_err(|e| e.to_string())?
+            .clone();
         self.make_ordered_set_from_subset(&mis, "MeetIrreducibles".to_string())
     }
     
@@ -1172,124 +1266,182 @@ where
     
     /// Check if a partition is meet irreducible.
     pub fn meet_irreducible(&mut self, part: &Partition) -> bool {
+        self.meet_irreducible_checked(part)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn meet_irreducible_checked(
+        &mut self,
+        part: &Partition,
+    ) -> Result<bool, crate::resource::UaError> {
         if self.upper_covers_map.is_none() {
-            self.make_upper_covers();
+            self.make_upper_covers_checked()?;
         }
-        
+
         if let Some(uc_map) = &self.upper_covers_map {
             if let Some(uc) = uc_map.get(part) {
-                return uc.len() == 1;
+                return Ok(uc.len() == 1);
             }
         }
-        
-        false
+
+        Ok(false)
     }
     
     /// Compute the upper covers map.
     fn make_upper_covers(&mut self) {
-        // Ensure universe and join irreducibles are computed
+        self.make_upper_covers_checked()
+            .unwrap_or_else(|e| panic!("{}", e));
+    }
+
+    fn make_upper_covers_checked(&mut self) -> Result<(), crate::resource::UaError> {
+        use crate::resource::{checkpoint, checkpoint_entry, ComputationScope};
+        let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
+
         if self.universe.is_none() {
-            self.make_universe();
+            self.make_universe_with_limit_checked(usize::MAX)?;
         }
         if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
+            self.make_join_irreducibles_checked()?;
         }
-        
-        let univ = self.universe.as_ref().unwrap().clone();
-        let jis = self.join_irreducibles.as_ref().unwrap().clone();
-        
+
+        let univ = self
+            .universe
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("congruence lattice universe missing"))?
+            .clone();
+        let jis = self
+            .join_irreducibles
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("join irreducibles not available"))?
+            .clone();
+
         let mut uc_map: HashMap<Partition, Vec<Partition>> = HashMap::new();
-        
-        for elem in &univ {
-            let mut hs = HashSet::new();
-            let mut covs: Vec<Partition> = Vec::new();
-            
-            for ji in &jis {
-                if !ji.leq(elem) {
-                    let join = ji.join(elem).unwrap();
-                    if !hs.contains(&join) {
-                        hs.insert(join.clone());
 
-                        // Match Java CongruenceLattice.makeUpperCovers ListIterator:
-                        // if cov.leq(join) { above = true; break; }  // keep cov
-                        // else if join.leq(cov) { remove cov }
-                        // Vec::retain is not equivalent: it would drop cov when
-                        // cov.leq(join) and would keep scanning after `above`.
-                        let mut above = false;
-                        let mut i = 0;
-                        while i < covs.len() {
-                            if covs[i].leq(&join) {
-                                above = true;
-                                break;
-                            }
-                            if join.leq(&covs[i]) {
-                                covs.remove(i);
-                            } else {
-                                i += 1;
-                            }
-                        }
+        let result = (|| {
+            for elem in &univ {
+                checkpoint()?;
+                let mut hs = HashSet::new();
+                let mut covs: Vec<Partition> = Vec::new();
 
-                        if !above {
-                            covs.push(join);
+                for ji in &jis {
+                    checkpoint()?;
+                    if !ji.leq(elem) {
+                        let join = ji
+                            .join(elem)
+                            .map_err(crate::resource::UaError::message)?;
+                        if !hs.contains(&join) {
+                            hs.insert(join.clone());
+
+                            // Match Java CongruenceLattice.makeUpperCovers ListIterator:
+                            // if cov.leq(join) { above = true; break; }  // keep cov
+                            // else if join.leq(cov) { remove cov }
+                            // Vec::retain is not equivalent: it would drop cov when
+                            // cov.leq(join) and would keep scanning after `above`.
+                            let mut above = false;
+                            let mut i = 0;
+                            while i < covs.len() {
+                                checkpoint()?;
+                                if covs[i].leq(&join) {
+                                    above = true;
+                                    break;
+                                }
+                                if join.leq(&covs[i]) {
+                                    covs.remove(i);
+                                } else {
+                                    i += 1;
+                                }
+                            }
+
+                            if !above {
+                                covs.push(join);
+                            }
                         }
                     }
                 }
+
+                uc_map.insert(elem.clone(), covs);
             }
-            
-            uc_map.insert(elem.clone(), covs);
+            Ok::<(), crate::resource::UaError>(())
+        })();
+
+        if let Err(e) = result {
+            self.upper_covers_map = None;
+            self.meet_irreducibles = None;
+            return Err(e);
         }
-        
+
         self.upper_covers_map = Some(uc_map);
+        Ok(())
     }
     
     /// Get the upper covers map.
     pub fn upper_covers_map(&mut self) -> &HashMap<Partition, Vec<Partition>> {
+        self.upper_covers_map_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn upper_covers_map_checked(
+        &mut self,
+    ) -> Result<&HashMap<Partition, Vec<Partition>>, crate::resource::UaError> {
         if self.upper_covers_map.is_none() {
-            self.make_upper_covers();
+            self.make_upper_covers_checked()?;
         }
-        self.upper_covers_map.as_ref().unwrap()
+        self.upper_covers_map
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("upper covers not available"))
     }
     
     /// Test if the lattice is distributive.
     ///
     /// A lattice is distributive if every join irreducible is join prime.
     pub fn is_distributive(&mut self) -> bool {
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-        
-        let jis = self.join_irreducibles.as_ref().unwrap().clone();
-        
+        self.is_distributive_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn is_distributive_checked(&mut self) -> Result<bool, crate::resource::UaError> {
+        use crate::resource::checkpoint;
+        let jis = self.join_irreducibles_checked()?.clone();
+
         for par in &jis {
-            if !self.join_prime(par) {
-                return false;
+            checkpoint()?;
+            if !self.join_prime_checked(par)? {
+                return Ok(false);
             }
         }
-        
-        true
+
+        Ok(true)
     }
     
     /// Test if a partition is join prime.
     ///
     /// An element β is join prime if whenever β ≤ ∨S, then β ≤ s for some s ∈ S.
     pub fn join_prime(&mut self, beta: &Partition) -> bool {
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-        
-        let jis = self.join_irreducibles.as_ref().unwrap().clone();
+        self.join_prime_checked(beta)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn join_prime_checked(
+        &mut self,
+        beta: &Partition,
+    ) -> Result<bool, crate::resource::UaError> {
+        let jis = self.join_irreducibles_checked()?.clone();
         let mut join = self.zero();
-        
+
         for part in &jis {
+            crate::resource::checkpoint()?;
             if !beta.leq(part) {
-                join = join.join(part).unwrap();
+                join = join
+                    .join(part)
+                    .map_err(crate::resource::UaError::message)?;
                 if beta.leq(&join) {
-                    return false;
+                    return Ok(false);
                 }
             }
         }
-        
-        true
+
+        Ok(true)
     }
     
     /// Compute the permutability level of the lattice.
@@ -1297,46 +1449,68 @@ where
     /// The permutability level is the maximum n such that there exist
     /// incomparable partitions α and β with permutability level n.
     pub fn permutability_level(&mut self) -> i32 {
+        self.permutability_level_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn permutability_level_checked(&mut self) -> Result<i32, crate::resource::UaError> {
         if self.permutability_level >= 0 {
-            return self.permutability_level;
+            return Ok(self.permutability_level);
         }
-        
-        // Ensure universe is computed
+
+        use crate::resource::{checkpoint, checkpoint_entry, ComputationScope};
+        let _scope = ComputationScope::enter();
+        checkpoint_entry()?;
+
         if self.universe.is_none() {
-            self.make_universe();
+            self.make_universe_with_limit_checked(usize::MAX)?;
         }
-        
-        let univ: Vec<Partition> = self.universe.as_ref().unwrap().iter().cloned().collect();
+
+        let univ: Vec<Partition> = self
+            .universe
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("congruence lattice universe missing"))?
+            .iter()
+            .cloned()
+            .collect();
         let size = univ.len();
         let mut level = 0;
         // Java `new Partition[2]` is `[null, null]` until an incomparable pair is found.
         let mut hi_level_pars: [Option<Partition>; 2] = [None, None];
-        
-        use crate::resource::checkpoint;
-        for i in 0..size {
-            checkpoint().unwrap_or_else(|e| panic!("{}", e));
-            let par0 = &univ[i];
-            for j in (i + 1)..size {
-                checkpoint().unwrap_or_else(|e| panic!("{}", e));
-                let par1 = &univ[j];
-                
-                // Skip if comparable
-                if par1.leq(par0) || par0.leq(par1) {
-                    continue;
-                }
-                
-                let lev = Partition::permutability_level_of_join(par0, par1).unwrap_or(-1);
-                if lev > level {
-                    level = lev;
-                    hi_level_pars = [Some(par0.clone()), Some(par1.clone())];
+
+        let result = (|| {
+            for i in 0..size {
+                checkpoint()?;
+                let par0 = &univ[i];
+                for j in (i + 1)..size {
+                    checkpoint()?;
+                    let par1 = &univ[j];
+
+                    // Skip if comparable
+                    if par1.leq(par0) || par0.leq(par1) {
+                        continue;
+                    }
+
+                    let lev = Partition::permutability_level_of_join(par0, par1).unwrap_or(-1);
+                    if lev > level {
+                        level = lev;
+                        hi_level_pars = [Some(par0.clone()), Some(par1.clone())];
+                    }
                 }
             }
+            Ok::<(), crate::resource::UaError>(())
+        })();
+
+        if let Err(e) = result {
+            self.permutability_level = -1;
+            self.permutability_level_witnesses = None;
+            return Err(e);
         }
-        
+
         self.permutability_level = level;
         self.permutability_level_witnesses = Some(hi_level_pars);
-        
-        level
+
+        Ok(level)
     }
     
     /// Get the permutability level witnesses.
@@ -1356,34 +1530,41 @@ where
     /// * `Some(partition)` - An upper cover if one exists
     /// * `None` - If congr is the top element
     pub fn find_upper_cover(&mut self, congr: &Partition) -> Option<Partition> {
+        self.find_upper_cover_checked(congr)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_upper_cover_checked(
+        &mut self,
+        congr: &Partition,
+    ) -> Result<Option<Partition>, crate::resource::UaError> {
         if congr == &self.one() {
-            return None;
+            return Ok(None);
         }
-        
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-        
-        let jis = self.join_irreducibles.as_ref().unwrap();
-        
+
+        let jis = self.join_irreducibles_checked()?.clone();
+
         let mut not_below = Vec::new();
         for par in jis {
+            crate::resource::checkpoint()?;
             if !par.leq(congr) {
-                not_below.push(par.clone());
+                not_below.push(par);
             }
         }
-        
+
         let min_not_below = Self::minimal_elements(&not_below);
         let mut ans = self.one();
-        
+
         for par in min_not_below {
-            let join = congr.join(&par).unwrap();
+            let join = congr
+                .join(&par)
+                .map_err(crate::resource::UaError::message)?;
             if join.leq(&ans) {
                 ans = join;
             }
         }
-        
-        Some(ans)
+
+        Ok(Some(ans))
     }
     
     /// Find the minimal elements in a topologically sorted list.
@@ -1415,25 +1596,36 @@ where
     /// Returns a chain where each element is the join of the previous one
     /// and a principal congruence.
     pub fn find_principal_chain(&mut self) -> Vec<Partition> {
+        self.find_principal_chain_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_principal_chain_checked(
+        &mut self,
+    ) -> Result<Vec<Partition>, crate::resource::UaError> {
         let mut ans = Vec::new();
-        
+
         if self.alg_size == 1 {
-            return ans;
+            return Ok(ans);
         }
-        
+
         let mut congr = self.zero();
-        
+
         loop {
+            crate::resource::checkpoint()?;
             ans.push(congr.clone());
             let reps = congr.representatives();
-            congr = congr.join(&self.cg(reps[0], reps[1])).unwrap();
-            
+            let cg = self.cg_checked(reps[0], reps[1])?;
+            congr = congr
+                .join(&cg)
+                .map_err(crate::resource::UaError::message)?;
+
             if congr == self.one() {
                 break;
             }
         }
-        
-        ans
+
+        Ok(ans)
     }
     
     /// Find complements of a partition in the lattice.
@@ -1444,22 +1636,39 @@ where
     /// # Returns
     /// A list of all complements of par
     pub fn complements(&mut self, par: &Partition) -> Vec<Partition> {
+        self.complements_checked(par)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn complements_checked(
+        &mut self,
+        par: &Partition,
+    ) -> Result<Vec<Partition>, crate::resource::UaError> {
         if self.universe.is_none() {
-            self.make_universe();
+            self.make_universe_with_limit_checked(usize::MAX)?;
         }
-        
-        let univ = self.universe.as_ref().unwrap();
+
+        let univ = self
+            .universe
+            .as_ref()
+            .ok_or_else(|| crate::resource::UaError::message("congruence lattice universe missing"))?
+            .clone();
         let mut ans = Vec::new();
-        
+
         for comp in univ {
-            let join_val = par.join(comp).unwrap();
-            let meet_val = par.meet(comp).unwrap();
+            crate::resource::checkpoint()?;
+            let join_val = par
+                .join(&comp)
+                .map_err(crate::resource::UaError::message)?;
+            let meet_val = par
+                .meet(&comp)
+                .map_err(crate::resource::UaError::message)?;
             if self.one() == join_val && self.zero() == meet_val {
-                ans.push(comp.clone());
+                ans.push(comp);
             }
         }
-        
-        ans
+
+        Ok(ans)
     }
     
     /// Java `irredundantMeetDecomposition()`: an irredundant set of meet
@@ -1507,7 +1716,7 @@ where
         let atoms = self.atoms_checked()?.clone();
         for atom in &atoms {
             crate::resource::checkpoint()?;
-            let Some(mi) = self.find_meet_irred(&zero, atom) else {
+            let Some(mi) = self.find_meet_irred_checked(&zero, atom)? else {
                 continue;
             };
             if !theta.leq(&mi) {
@@ -1777,15 +1986,22 @@ where
     /// * `Some(IntArray)` - The generating pair [a, b] if part is principal
     /// * `None` - If part is not principal
     pub fn generating_pair(&mut self, part: &Partition) -> Option<IntArray> {
+        self.generating_pair_checked(part)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn generating_pair_checked(
+        &mut self,
+        part: &Partition,
+    ) -> Result<Option<IntArray>, crate::resource::UaError> {
         if !self.principals_made {
-            self.make_principals();
+            self.make_principals_checked()?;
         }
-        
-        if let Some(ref rep_map) = self.principal_congruences_rep {
-            rep_map.get(part).cloned()
-        } else {
-            None
-        }
+
+        Ok(self
+            .principal_congruences_rep
+            .as_ref()
+            .and_then(|rep_map| rep_map.get(part).cloned()))
     }
     
     /// Find a coatom above the given congruence.
@@ -1796,16 +2012,28 @@ where
     /// # Returns
     /// The coatom above theta
     pub fn find_coatom_above(&mut self, theta: &Partition) -> Partition {
+        self.find_coatom_above_checked(theta)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_coatom_above_checked(
+        &mut self,
+        theta: &Partition,
+    ) -> Result<Partition, crate::resource::UaError> {
         let reps = theta.representatives();
         for i in 0..reps.len() {
             for j in (i + 1)..reps.len() {
-                let join = theta.join(&self.cg(reps[i], reps[j])).unwrap();
+                crate::resource::checkpoint()?;
+                let cg = self.cg_checked(reps[i], reps[j])?;
+                let join = theta
+                    .join(&cg)
+                    .map_err(crate::resource::UaError::message)?;
                 if join != self.one() {
-                    return self.find_coatom_above(&join);
+                    return self.find_coatom_above_checked(&join);
                 }
             }
         }
-        theta.clone()
+        Ok(theta.clone())
     }
     
     /// Find a join irreducible congruence between a and b.
@@ -1818,22 +2046,29 @@ where
     /// * `Some(Partition)` - Join irreducible between a and b
     /// * `None` - If b <= a
     pub fn find_join_irred(&mut self, a: &Partition, b: &Partition) -> Option<Partition> {
+        self.find_join_irred_checked(a, b)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_join_irred_checked(
+        &mut self,
+        a: &Partition,
+        b: &Partition,
+    ) -> Result<Option<Partition>, crate::resource::UaError> {
         if b.leq(a) {
-            return None;
+            return Ok(None);
         }
-        
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-        
+
+        let jis = self.join_irreducibles_checked()?.clone();
         let mut result = b.clone();
-        for ji in self.join_irreducibles.as_ref().unwrap() {
+        for ji in jis {
+            crate::resource::checkpoint()?;
             if ji.leq(b) && !ji.leq(a) {
-                result = ji.clone();
+                result = ji;
             }
         }
-        
-        Some(result)
+
+        Ok(Some(result))
     }
     
     /// Find a meet irreducible above `a` and not above `b`.
@@ -1850,23 +2085,32 @@ where
     /// * `Some(Partition)` - Meet irreducible between a and b
     /// * `None` - If b <= a
     pub fn find_meet_irred(&mut self, a: &Partition, b: &Partition) -> Option<Partition> {
+        self.find_meet_irred_checked(a, b)
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_meet_irred_checked(
+        &mut self,
+        a: &Partition,
+        b: &Partition,
+    ) -> Result<Option<Partition>, crate::resource::UaError> {
         if b.leq(a) {
-            return None;
+            return Ok(None);
         }
 
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-
+        let jis = self.join_irreducibles_checked()?.clone();
         let mut result = a.clone();
-        for ji in self.join_irreducibles.as_ref().unwrap() {
-            let j = ji.join(&result).unwrap();
+        for ji in jis {
+            crate::resource::checkpoint()?;
+            let j = ji
+                .join(&result)
+                .map_err(crate::resource::UaError::message)?;
             if !b.leq(&j) {
                 result = j;
             }
         }
 
-        Some(result)
+        Ok(Some(result))
     }
     
     /// Find a maximal chain in the lattice.
@@ -1874,29 +2118,35 @@ where
     /// # Returns
     /// A chain from zero to one
     pub fn find_maximal_chain(&mut self) -> Vec<Partition> {
+        self.find_maximal_chain_checked()
+            .unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    pub fn find_maximal_chain_checked(
+        &mut self,
+    ) -> Result<Vec<Partition>, crate::resource::UaError> {
         let mut ans = Vec::new();
         ans.push(self.zero());
-        
+
         if self.alg_size == 1 {
-            return ans;
+            return Ok(ans);
         }
-        
+
         let mut current_top = self.zero();
-        
-        // Use join irreducibles to build a chain
-        if self.join_irreducibles.is_none() {
-            self.make_join_irreducibles();
-        }
-        
-        for ji in self.join_irreducibles.as_ref().unwrap() {
-            let join = current_top.join(ji).unwrap();
+        let jis = self.join_irreducibles_checked()?.clone();
+
+        for ji in jis {
+            crate::resource::checkpoint()?;
+            let join = current_top
+                .join(&ji)
+                .map_err(crate::resource::UaError::message)?;
             if join != current_top {
                 current_top = join;
                 ans.push(current_top.clone());
             }
         }
-        
-        ans
+
+        Ok(ans)
     }
     
     /// Compute the Delta congruence on alpha as a subalgebra.
@@ -1946,7 +2196,9 @@ where
                     Some(idx) => idx,
                     None => continue,
                 };
-                let cong = alpha_con.cg(aa, bb);
+                let cong = alpha_con
+                    .cg_checked(aa, bb)
+                    .map_err(|e| e.to_string())?;
                 delta = delta.join(&cong)?;
             }
         }
@@ -2013,7 +2265,9 @@ where
                 if x < 0 || y < 0 {
                     continue;
                 }
-                let cong = self.cg(x as usize, y as usize);
+                let cong = self
+                    .cg_checked(x as usize, y as usize)
+                    .map_err(|e| e.to_string())?;
                 ans = ans.join(&cong)?;
             }
         }
@@ -2259,7 +2513,8 @@ where
         alpha: &Partition,
     ) -> Result<i32, String> {
         let gamma = self
-            .find_join_irred(alpha, beta)
+            .find_join_irred_checked(alpha, beta)
+            .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("no join irreducible between {} and {}", alpha, beta))?;
         self.type_ji(&gamma)
     }
@@ -2270,7 +2525,10 @@ where
             return Ok(ts.clone());
         }
         use crate::resource::checkpoint;
-        let jis = self.join_irreducibles().clone();
+        let jis = self
+            .join_irreducibles_checked()
+            .map_err(|e| e.to_string())?
+            .clone();
         let mut type_set = HashSet::new();
         for part in &jis {
             checkpoint().map_err(|e| e.to_string())?;

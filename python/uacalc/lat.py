@@ -455,7 +455,7 @@ class _LatticeView:
         try:
             return _call(func, *args, **kwargs)
         except BaseException as exc:
-            if _caused_by_panic(exc):
+            if _caused_by_panic(exc) or isinstance(exc, LimitError):
                 self._invalidate_caches()
             raise
 
