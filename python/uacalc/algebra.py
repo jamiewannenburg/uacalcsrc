@@ -1,4 +1,8 @@
-"""User-facing algebra wrapper for :mod:`uacalc`."""
+"""User-facing algebra wrapper for :mod:`uacalc`.
+
+Guarded computations accept keyword-only ``timeout``, ``memory_mb``, and
+``max_size``. Omit a limit to inherit it, or pass ``None`` to clear it for one call.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from uacalc._bridge import lib_call
+from uacalc.limits import _UNSET
 from uacalc._universe import label_index_map, universes_equal, validate_universe
 from uacalc.operation import Operation
 
@@ -239,11 +244,17 @@ class Algebra:
             self._sub_view = SubLattice(self)
         return self._sub_view
 
-    def lat(self) -> Algebra:
+    def lat(
+        self, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Algebra:
         """Return this algebra as a lattice with ``join`` and ``meet``."""
         from uacalc.lat import as_lattice
 
-        return as_lattice(self)
+        return as_lattice(
+            self,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
     def term_ops(self) -> dict[str, Any]:
         """Symbolic term-operation builders for this algebra's signature."""
@@ -304,24 +315,46 @@ class Algebra:
     @classmethod
     def load(cls, path: str | Path) -> Algebra:
         from uacalc._bridge import get_lib
+        from uacalc._label_io import read_labels
 
         read = get_lib().io.read_algebra_file
         raw = lib_call(read, str(path))
+        labels = read_labels(Path(path), raw.cardinality())
+        if labels is not None:
+            labeled = _basic_algebra_type()(raw.name(), list(labels), raw.operations())
+            if raw.description() is not None:
+                labeled.set_description(raw.description())
+            raw = labeled
         return cls.from_uacalc_lib(raw)
 
     def save(self, path: str | Path) -> None:
         from uacalc._bridge import get_lib
 
-        if not _is_default_int_universe(self._universe):
-            warnings.warn(
-                "Saving algebras whose universe is not 0,..,n-1 may not round-trip "
-                "through .ua files on all UACalc readers; universe labels are written "
-                "when supported, but prefer integer default universes for portable files.",
-                UserWarning,
-                stacklevel=2,
-            )
         write_xml = get_lib().io.AlgebraWriter.write_algebra_xml_to_file
-        lib_call(write_xml, self._raw, str(path))
+        if _is_default_int_universe(self._universe):
+            lib_call(write_xml, self._raw, str(path))
+            return
+
+        from shutil import copyfileobj
+        from tempfile import TemporaryDirectory
+
+        from uacalc._label_io import encode_labels
+
+        metadata = encode_labels(self._universe)
+        warnings.warn(
+            "Custom universe labels round-trip with uacalc.load but other .ua "
+            "readers may only see integer indices.",
+            UserWarning,
+            stacklevel=2,
+        )
+        # Stream the native XML unchanged except for the extra instruction.
+        with TemporaryDirectory() as directory:
+            xml = Path(directory) / "algebra.ua"
+            lib_call(write_xml, self._raw, str(xml))
+            with xml.open("rb") as source, Path(path).open("wb") as dest:
+                dest.write(source.readline())
+                dest.write(metadata)
+                copyfileobj(source, dest)
 
     def __repr__(self) -> str:
         n_ops = len(self._operations)
@@ -354,23 +387,41 @@ class Algebra:
 
         return quotient(self, congruence)
 
-    def product(self, other: Algebra, *others: Algebra, name: str | None = None) -> Algebra:
+    def product(
+        self, other: Algebra, *others: Algebra, name: str | None = None,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Algebra:
         """Direct product of this algebra with one or more similar algebras."""
         from uacalc.constructions import product
 
-        return product(self, other, *others, name=name)
+        return product(
+            self, other, *others, name=name,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
-    def power(self, n: int, name: str | None = None) -> Algebra:
+    def power(
+        self, n: int, name: str | None = None, *,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Algebra:
         """Direct power of this algebra."""
         from uacalc.constructions import power
 
-        return power(self, n, name=name)
+        return power(
+            self, n, name=name,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
-    def quotient(self, congruence: Any, *, name: str | None = None) -> Algebra:
+    def quotient(
+        self, congruence: Any, *, name: str | None = None,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Algebra:
         """Quotient of this algebra by a congruence."""
         from uacalc.constructions import quotient
 
-        return quotient(self, congruence, name=name)
+        return quotient(
+            self, congruence, name=name,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
     def subalgebra(
         self,
@@ -378,11 +429,15 @@ class Algebra:
         *,
         closed: bool = False,
         name: str | None = None,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
     ) -> Algebra:
         """Subalgebra generated by ``generators``."""
         from uacalc.constructions import subalgebra
 
-        return subalgebra(self, generators, closed=closed, name=name)
+        return subalgebra(
+            self, generators, closed=closed, name=name,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
     def reduct(self, ops: Any, *, name: str | None = None) -> Algebra:
         """Reduct of this algebra to the named operations ``ops``."""
@@ -390,11 +445,17 @@ class Algebra:
 
         return reduct(self, ops, name=name)
 
-    def homomorphic_image(self, phi: Any, *, name: str | None = None) -> Algebra:
+    def homomorphic_image(
+        self, phi: Any, *, name: str | None = None,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
+    ) -> Algebra:
         """Homomorphic image of this algebra under ``phi``."""
         from uacalc.constructions import homomorphic_image
 
-        return homomorphic_image(self, phi, name=name)
+        return homomorphic_image(
+            self, phi, name=name,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
     def subdirect_product(
         self,
@@ -402,11 +463,15 @@ class Algebra:
         *others: Algebra,
         generators: Any,
         name: str | None = None,
+        timeout: Any = _UNSET, memory_mb: Any = _UNSET, max_size: Any = _UNSET,
     ) -> Algebra:
         """Subdirect product generated by ``generators``."""
         from uacalc.constructions import subdirect_product
 
-        return subdirect_product(self, other, *others, generators=generators, name=name)
+        return subdirect_product(
+            self, other, *others, generators=generators, name=name,
+            timeout=timeout, memory_mb=memory_mb, max_size=max_size,
+        )
 
     def free_algebra(self, num_gens: int, **kwargs: Any) -> Any:
         """Free algebra on ``num_gens`` generators in the variety generated by this algebra."""

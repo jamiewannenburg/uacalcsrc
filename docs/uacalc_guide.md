@@ -60,11 +60,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert loaded.eval("xor", 1, 1) == 0
 ```
 
+Only the default `0 .. n-1` `int` universe is stored as plain `.ua` XML. Custom labels (including non-default integers, strings, booleans, finite floats, `None`, and nested tuples of those) are saved in a `uacalc-labels` processing instruction and restored by `ua.load`.
+
 From a source checkout you can also load the bundled fixtures, for example `ua.load("resources/algebras/n5.ua")`.
 
 ## Operations
 
-`Operation.from_func`, `Operation.from_table`, and `Operation.from_dict` build operations on a universe. `Algebra.operations` is a name-to-operation map; `A.op(name)` looks one up.
+`Operation.from_func`, `Operation.from_table`, and `Operation.from_dict` build operations on a universe. Pass that universe, or `size=n` for `range(n)`. `Algebra.operations` is a name-to-operation map; `A.op(name)` looks one up. `ua.save` and `ua.load` round-trip custom labels through the `uacalc-labels` instruction described above.
 
 ```python
 import uacalc as ua
@@ -73,6 +75,9 @@ universe = [0, 1, 2]
 meet = ua.Operation.from_table("meet", universe, [[0, 0, 0], [0, 1, 1], [0, 1, 2]])
 A = ua.Algebra(universe, [meet], name="meet-semilattice")
 assert A.op("meet")(1, 2) == 1
+
+neg = ua.Operation.from_table("neg", size=2, table=[1, 0])
+assert neg(0) == 1
 ```
 
 ## Products, powers, subalgebras, quotients, and operators

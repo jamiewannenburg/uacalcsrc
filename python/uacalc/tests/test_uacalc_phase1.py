@@ -162,6 +162,58 @@ class TestOperationErrors:
         with pytest.raises(ValueError, match="must have 4 entries"):
             ua.Operation.from_dict("f", [0, 1], mapping, arity=2)
 
+    def test_from_dict_rejects_int_keys_on_bool_universe(self):
+        mapping = {
+            (0, 0): False,
+            (0, 1): False,
+            (1, 0): False,
+            (1, 1): True,
+        }
+        with pytest.raises(ValueError, match="not in the universe"):
+            ua.Operation.from_dict("and", [False, True], mapping, arity=2)
+
+    def test_from_dict_rejects_int_alias_on_mixed_bool_int_universe(self):
+        # `1 == True`, so these int tuples must not fill a `[0, True]` table.
+        mapping = {
+            (0, 0): 0,
+            (0, 1): True,
+            (1, 0): 0,
+            (1, 1): True,
+        }
+        with pytest.raises(ValueError, match="not in the universe"):
+            ua.Operation.from_dict("f", [0, True], mapping, arity=2)
+
+    def test_from_dict_accepts_strict_bool_and_mixed_keys(self):
+        op = ua.Operation.from_dict(
+            "and",
+            [False, True],
+            {
+                (False, False): False,
+                (False, True): False,
+                (True, False): False,
+                (True, True): True,
+            },
+            arity=2,
+        )
+        assert op(False, True) is False
+        assert op(True, True) is True
+
+        mixed = ua.Operation.from_dict(
+            "f",
+            [0, True],
+            {
+                (0, 0): 0,
+                (0, True): True,
+                (True, 0): 0,
+                (True, True): True,
+            },
+            arity=2,
+        )
+        assert type(mixed(0, 0)) is int
+        assert mixed(0, 0) == 0
+        assert mixed(0, True) is True
+        assert mixed(True, True) is True
+
     def test_empty_universe(self):
         with pytest.raises(ValueError, match="empty"):
             ua.Algebra([], {})

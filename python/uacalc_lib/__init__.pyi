@@ -3,6 +3,10 @@ Type stubs for uacalc_lib module.
 This file provides type information for Python IDEs and type checkers.
 """
 
+class ComputationScope(object):
+    def __enter__(self) -> None: ...
+    def __exit__(self, exc_type: object, exc: object, traceback: object, /) -> None: ...
+
 class ResourceLimitError(MemoryError):
     limit_kind: str
     current: Optional[int]

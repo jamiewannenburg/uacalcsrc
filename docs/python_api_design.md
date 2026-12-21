@@ -69,7 +69,7 @@ All public `uacalc` exceptions live in `uacalc.errors` and are re-exported from 
 
 `MemoryLimitError` and `SizeLimitError` subclass `MemoryError` so user code can write `except MemoryError:` for cooperative limits. **`org.uacalc` is not switched to `uacalc.errors`** — shims continue to raise Java-named types (`OutOfMemoryError`, etc.) per the parity suite.
 
-Private `uacalc._bridge.translate_lib_exception` applies only to **`MemoryError`**, **`TimeoutError`**, and **`ValueError`**, checking message substrings in the same order as `limit_string_to_py` in `uacalc_lib/src/resource.rs`: `memory limit` → `element limit` → `time limit`. Other exception types (e.g. `KeyError`, `FileNotFoundError`) are never translated, even if the message contains those words.
+Limit errors expose `kind` (time, memory or element), plus `current` and `limit` when available. The bridge recognizes binding `ResourceLimitError` by memory or element metadata, then by message. For exact built-ins `MemoryError`, `TimeoutError` and `ValueError`, it checks messages for “memory limit”, “element limit”, then “time limit”. Unmatched errors and Java shim subclasses pass through. Validation can raise ordinary Python exceptions such as `ValueError` and `TypeError`.
 
 ---
 
@@ -102,7 +102,7 @@ class Algebra:
     def __init__(
         self,
         universe: Sequence[Any],
-        ops: Mapping[str, Callable[..., Any] | Mapping[tuple[Any, ...], Any] | Any | Sequence[Any]],
+        ops: Mapping[str, Any] | Sequence[Operation],
         *,
         name: str | None = None,
     ) -> None: ...
@@ -110,12 +110,16 @@ class Algebra:
 
 - **`ops` as `dict`:** Values may be:
   - **Callable** — called with **universe labels**; maps labels ↔ indices at construction time.
-  - **`dict`** — sparse representation: keys are argument label tuples.
-  - **Table** — nested sequences for arity ≥ 2; **unary** ops use a **flat** sequence of length `|A|`; **nullary** (constant) ops use a **scalar** value in the universe (or constructible label).
+  - **Dictionary** — supply exactly one output label for every argument tuple in the universe’s Cartesian power. Use `()` for a constant, a label or singleton tuple for unary inputs, and tuples for higher arities. Tuple labels count as single labels. Empty, incomplete or duplicate normalized entries raise `ValueError`. `Operation.from_dict` infers arity when possible and also accepts `arity=` (with explicit zero, `None` also works as the sole key).
+  - **Table** — nested sequences for arity ≥ 2; **unary** ops use a **flat** sequence of length `|A|`; **nullary** (constant) ops use a **scalar** value in the universe.
   - Indices in tables follow **`universe` order** (same as `.ua` files).
 - **`ops` as `list[Operation]`:** Explicit operation objects (see below).
 
-Universe elements must be **pairwise distinct** and **hashable**. Properties / methods (Phase 1+): `.name`, `.universe`, `.cardinality()`, `.op(name)`, I/O round-trips via bridge.
+Universe elements must be **pairwise distinct** and **hashable**. Properties / methods (public API): `.name`, `.universe`, `.cardinality()`, `.op(name)`, I/O round-trips via bridge.
+
+### Saving labels
+
+Default integer universes use standard `.ua` XML. For custom labels, `save` adds a versioned `uacalc-labels` XML processing instruction. Python's `load` restores strings, integers, booleans, finite floats, `None`, and nested tuples of those values. Other readers may show integer indices and discard the labels when saving again. Unsupported label types and nonfinite floats raise an error before the destination is opened.
 
 ### `Operation`
 
@@ -124,32 +128,37 @@ class Operation:
     @staticmethod
     def from_func(
         name: str,
-        universe: Sequence[Any],
-        func: Callable[..., Any],
+        universe: Sequence[Any] = ...,
+        func: Callable[..., Any] = ...,
         *,
+        size: int | None = None,
         arity: int | None = None,
     ) -> Operation: ...
 
     @staticmethod
     def from_table(
         name: str,
-        universe: Sequence[Any],
-        table: Sequence[Any],
+        universe: Sequence[Any] = ...,
+        table: Any = ...,
         *,
+        size: int | None = None,
         arity: int | None = None,
     ) -> Operation: ...
 
     @staticmethod
     def from_dict(
         name: str,
-        universe: Sequence[Any],
-        mapping: Mapping[tuple[Any, ...], Any],
+        universe: Sequence[Any] = ...,
+        mapping: Mapping[Any, Any] = ...,
         *,
-        arity: int,
+        size: int | None = None,
+        arity: int | None = None,
     ) -> Operation: ...
 ```
 
-`universe` (or an explicit `size: int` when labels are `range(n)`) is required so tables and callables align with the parent algebra. **`arity` must be supplied** when it cannot be inferred (builtins like `max`, `*args` callables, or ambiguous tables). Factories build `uacalc_lib` operations without exposing PyO3 types in user code.
+Supply exactly one of `universe` and `size`, plus the operation specification. A positive integer `size=n` selects `range(n)`. For example, `Operation.from_table("neg", size=2, table=[1, 0])` is equivalent to `Operation.from_table("neg", range(2), [1, 0])`.
+
+**`arity` must be supplied** when it cannot be inferred (builtins like `max`, `*args` callables, or ambiguous tables). Factories build `uacalc_lib` operations without exposing PyO3 types in user code.
 
 ---
 
@@ -160,11 +169,11 @@ class Operation:
 ```python
 ua.product(A, B, *others, name=None) -> Algebra
 ua.power(A, n: int, name=None) -> Algebra
-ua.subalgebra(A, generators, ...) -> Algebra
+ua.subalgebra(A, generators, closed=False) -> Algebra
 ua.quotient(A, congruence) -> Algebra
 ua.reduct(A, ops) -> Algebra
-ua.subdirect_product(A, B, ...) -> Algebra
-ua.homomorphic_image(A, phi, ...) -> Algebra
+ua.subdirect_product(A, B, generators=generators) -> Algebra
+ua.homomorphic_image(A, phi) -> Algebra
 ```
 
 **Algebraic operators** (sugar on `Algebra`):
@@ -184,15 +193,15 @@ A / theta      # ua.quotient(A, theta)
 ### Subalgebra and congruence lattices as views
 
 ```python
-lat_sub = A.sub()   # -> SubalgebraLattice view
-lat_con = A.con()   # -> CongruenceLattice view
+lat_sub = A.sub()   # -> ua.lat.SubLattice of frozensets of labels
+lat_con = A.con()   # -> ua.lat.ConLattice of ua.lat.Congruence objects
 ```
 
 ### Standalone lattice tools
 
 ```python
-ua.lat.join_irreducibles(L)
-ua.lat.congruence_representatives(A, ...)
+ua.lat.join_irreducibles(lat_sub)
+ua.lat.congruence_representatives(A, lat_con.zero())
 ```
 
 ### `.lat()` — single lattice `Algebra` representation
@@ -202,7 +211,7 @@ G = A.sub().lat()
 H = A.con().lat()
 ```
 
-`.lat()` produces a plain `Algebra` whose elements label lattice nodes, so lattice algorithms are not duplicated across `.sub()` and `.con()` view types.
+Each view’s `.lat()` returns a plain `Algebra` with integer labels from zero through the lattice size minus one. Use the view’s `.universe()` for the original elements. On an algebra, `A.lat()` calls `ua.lat.as_lattice(A)` to obtain a lattice with `join` and `meet`.
 
 ---
 
@@ -216,7 +225,7 @@ Matches UACalc: **`FreeAlgebra(SmallAlgebra alg, int num_gens)`** — the free a
 F = ua.free_algebra(A, num_gens=3)
 # optional UACalc flags:
 F = ua.free_algebra(
-    A, 3, name=None, make_universe=True, thin_generators=False, decompose=False
+    A, 3, name=None, make_universe=True, thin_generators=False, decompose=False, relations=None
 )
 ```
 
@@ -235,11 +244,9 @@ with ua.limits(timeout=30.0, memory_mb=2048, max_size=10_000):
 | `memory_mb` | `set_memory_limit(bytes)` | **Charged** bytes budget (cooperative accounting in the Rust core), **not** process RSS. Values are **mebibytes (MiB)**; documented synonym `MB` in user-facing text when we mean MiB. |
 | `max_size` | `set_element_limit(n)` | Max **kept** elements (closure / lattice nodes) |
 
-**Semantics (`ComputationScope::enter` in `src/resource.rs`):** When a top-level guarded computation starts and `scope_depth` is zero, counters (`memory_used`, `element_count`) and the wall-clock **deadline** are **reset**. Each such entry gets a fresh `timeout` (so `timeout=30` is **per call**, not one shared bucket for the whole `with` block unless the implementation explicitly accumulates). Nested scopes share the same budget and do not re-reset. On context-manager **exit**, limit knobs are **restored** to their prior thread-local values (requires limit getters from the Rust side; see Track B / PR #118).
+Each guarded top-level computation gets fresh counters and a fresh deadline. Nested computations share that budget. Omitted options inherit thread-local settings, explicit `None` clears a limit, and context exit restores prior settings.
 
-**Outside the context manager:** Unset parameters mean “no limit” for that dimension (same as `None` passed to `set_*_limit` today), unless a caller passes per-call `timeout=` / `memory_mb=` / `max_size=` kwargs on a specific API entry point.
-
-**Cancel:** `uacalc_lib.cancel()` sets the global cooperative flag; polling raises **`KeyboardInterrupt`** with message `computation interrupted` (not `uacalc` limit types).
+Use `ua.limits.cancel()` to request cooperative cancellation, `ua.limits.checkpoint()` to poll in Python loops and `ua.limits.clear_cancel()` to clear the request. Cancellation raises `KeyboardInterrupt`.
 
 ### Direct kwargs
 
@@ -253,7 +260,7 @@ Limit violations from the `uacalc` API raise `TimeLimitError`, `MemoryLimitError
 
 ## Area 5 — Malcev and expensive derived computations (5A)
 
-Flat namespace **`ua.malcev.*`**, mirroring static methods on **`org.uacalc.alg.Malcev`** (term finders on a `SmallAlgebra`). These are **not** congruence-lattice operators: e.g. **`CongruenceLattice.commutator(S, T)`** remains on the lattice API and returns a **`Partition`**, not a `Term`.
+Pass a `ua.Algebra` directly to `ua.malcev` term finders. Separately, `A.con().commutator(S, T)` accepts congruences or tolerances and returns a `ua.lat.Congruence`.
 
 Representative bindings (Java names in snake_case where needed):
 
@@ -281,7 +288,7 @@ SciPy / SMT-LIB–inspired symbolic layer; **prefix notation only** (UACalc/Java
 x, y, z = ua.vars("x y z")
 t = ua.Term("mul(add(x, y), z)")
 eq = ua.Eq(t, ua.Term("x"))
-Equation = Eq  # alias
+assert ua.Equation is ua.Eq
 ```
 
 - String parsing delegates to Java-aligned parsers (`string_to_term`, etc.).
@@ -294,14 +301,14 @@ To build terms over an algebra’s signature without hard-coding Python callable
 ```python
 f = ua.op("f", 2)          # symbolic operation symbol, arity 2
 ops = A.term_ops()         # mapping name -> symbolic op for each operation of A
-t = ua.Term("f(x, y)", ops=ops)
+t = ua.Term("meet(x, y)", ops=ops)
 ```
 
 `A.term_ops()` (or `ua.term_ops(A)`) produces symbols compatible with `Term` construction and evaluation on `A`. Algebra **runtime** operations (tables, `intValueAt`, …) convert to term-level symbols through this layer; users may also define new symbolic ops explicitly with `ua.op(name, arity)`.
 
 ---
 
-## Module layout (target)
+## Module layout
 
 ```text
 python/uacalc/
@@ -312,12 +319,17 @@ python/uacalc/
   operation.py
   constructions.py
   free.py
-  lattice.py
-  lat/
+  io.py
+  lat.py
+  _horner.py
+  _label_io.py
+  _universe.py
   limits.py
   malcev.py
   terms.py
   py.typed
+  examples/
+  tests/
 ```
 
 ---
@@ -349,25 +361,25 @@ python/uacalc/
 ## Packaging notes
 
 - Wheels ship **`uacalc_lib`** (extension) plus pure packages declared in **`[tool.maturin] python-packages`**: **`uacalc`** (public API) and **`org`** (`org.uacalc` shims for parity installs).
-- **`uacalc/tests`** and **`uacalc/examples`** are excluded from wheels via **`[tool.maturin] exclude`** (they remain in the git tree and sdist for developers).
+- Wheels exclude `python/uacalc/tests/**` and `python/uacalc/examples/**` via **`[tool.maturin] exclude`** (they remain in the git tree and sdist for developers).
 - **`uacalc/py.typed`** is included in wheels for PEP 561 typing.
 
 ---
 
-## Examples (end-state sketch)
+## Example — a two-element group and its square
 
 ```python
 import uacalc as ua
 
-L = ua.Algebra(universe=[0, 1, 2], ops={...}, name="C3")
-
+A = ua.Algebra([0, 1], {"add": lambda x, y: (x + y) % 2, "zero": 0}, name="C2")
 with ua.limits(timeout=60, max_size=50_000):
-    P = L * L
+    P = A * A
     n_sub = P.sub().cardinality()
-    m = ua.malcev.malcev_term(P.small_algebra())
-
-    theta = P.con()
-    part = theta.commutator(S, T)  # Partition on congruence lattice, not ua.malcev
+    m = ua.malcev.malcev_term(P)
+    assert isinstance(m, ua.Term)
+    con = P.con()
+    comm = con.commutator(con.one(), con.one())
+    assert isinstance(comm, ua.lat.Congruence)
 ```
 
 ---

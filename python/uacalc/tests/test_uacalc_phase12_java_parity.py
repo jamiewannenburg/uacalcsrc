@@ -13,15 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from live_jython import missing_dependency, require_jython
 import uacalc_lib
 
 import uacalc as ua
 
-pytest.importorskip("uacalc_lib")
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGEBRAS = REPO_ROOT / "resources" / "algebras"
-JYTHON = Path.home() / "jython" / "bin" / "jython"
 JYTHON_JAR = REPO_ROOT / "jars" / "uacalc.jar"
 
 Operations = uacalc_lib.alg.Operations
@@ -72,28 +71,19 @@ PARITY_FIXTURE_FILES = (
 )
 
 
-def _jython_available() -> bool:
-    return JYTHON.is_file() and JYTHON_JAR.is_file()
-
-
-def _require_jython() -> None:
-    if not _jython_available():
-        pytest.skip("jython or uacalc.jar not available")
-
-
 def _run_jython(
     script: str,
     *,
     timeout: int = 120,
     extra_env: dict[str, str] | None = None,
 ) -> str:
-    _require_jython()
+    launcher = require_jython(JYTHON_JAR)
     env = os.environ.copy()
     env["CLASSPATH"] = str(JYTHON_JAR)
     if extra_env:
         env.update(extra_env)
     proc = subprocess.run(
-        [str(JYTHON), "-c", script],
+        [str(launcher), "-c", script],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
@@ -112,7 +102,7 @@ def _run_jython(
 def _load(name: str) -> ua.Algebra:
     path = ALGEBRAS / name
     if not path.is_file():
-        pytest.skip(f"missing algebra fixture {path}")
+        missing_dependency(f"missing algebra fixture {path}")
     return ua.load(path)
 
 
@@ -307,6 +297,18 @@ alg = AlgebraIO.readAlgebraFile(path)
 AlgebraIO.writeAlgebraFile(alg, out_path)
 print("JSON:" + json.dumps({"written": out_path}))
 """
+
+    def test_java_reads_custom_label_xml(self, tmp_path: Path):
+        labels = ("a?>", "b<&")
+        algebra = ua.Algebra(labels, {"swap": lambda x: labels[1 - labels.index(x)]})
+        path = tmp_path / "labels.ua"
+        with pytest.warns(UserWarning, match="labels"):
+            ua.save(algebra, path)
+        saved = json.loads(
+            _run_jython(self._JAVA_READ_UA, extra_env={"UACALC_UA_PATH": str(path)})
+        )
+        assert saved["card"] == 2
+        assert saved["ops"] == [{"name": "swap", "arity": 1, "table": [1, 0]}]
 
     @pytest.mark.parametrize("filename", PARITY_FIXTURE_FILES)
     def test_python_save_loads_in_java(self, filename: str, tmp_path: Path):

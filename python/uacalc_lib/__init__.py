@@ -288,4 +288,7 @@ def _bind_native_extension() -> None:
             pkg.__dict__.pop(leak, None)
 
 
-_bind_native_extension()
+# Loading this file under an alias to inspect candidate selection must never
+# rebind the active package to a second copy of the native extension.
+if __name__ == "uacalc_lib":
+    _bind_native_extension()

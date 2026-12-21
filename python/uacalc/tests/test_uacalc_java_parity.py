@@ -15,13 +15,12 @@ from typing import Any
 
 import pytest
 
-import uacalc as ua
+from live_jython import require_jython
 
-pytest.importorskip("uacalc_lib")
+import uacalc as ua
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGEBRAS = REPO_ROOT / "resources" / "algebras"
-JYTHON = Path.home() / "jython" / "bin" / "jython"
 JYTHON_JAR = REPO_ROOT / "jars" / "uacalc.jar"
 
 # Algebras whose 2-generated free algebra stays small enough for F(2)^k searches.
@@ -77,28 +76,19 @@ BOOL_FINDERS = ("congruence_modular_variety",)
 EXPENSIVE_FINDERS = ("primality_terms", "mmst", "weak_3_edge")
 
 
-def _jython_available() -> bool:
-    return JYTHON.is_file() and JYTHON_JAR.is_file()
-
-
-def _require_jython() -> None:
-    if not _jython_available():
-        pytest.skip("Jython or jars/uacalc.jar not available")
-
-
 def _run_jython(
     script: str,
     *,
     timeout: int = 120,
     extra_env: dict[str, str] | None = None,
 ) -> str:
-    _require_jython()
+    launcher = require_jython(JYTHON_JAR)
     env = os.environ.copy()
     env["CLASSPATH"] = str(JYTHON_JAR)
     if extra_env:
         env.update(extra_env)
     proc = subprocess.run(
-        [str(JYTHON), "-c", script],
+        [str(launcher), "-c", script],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
@@ -259,7 +249,7 @@ def _java_malcev_record(filename: str) -> dict[str, Any]:
         return cached
     env_small = "1" if filename in SMALL_MALCEV else "0"
     env_exp = "1" if filename in EXPENSIVE_MALCEV else "0"
-    _require_jython()
+    launcher = require_jython(JYTHON_JAR)
     env = os.environ.copy()
     env["CLASSPATH"] = str(JYTHON_JAR)
     env["UACALC_PARITY_ALG"] = filename
@@ -267,7 +257,7 @@ def _java_malcev_record(filename: str) -> dict[str, Any]:
     env["UACALC_PARITY_EXPENSIVE"] = env_exp
     env["UACALC_PARITY_CHEAP"] = "1" if filename in LARGE_MALCEV and filename != "sym3.ua" else "0"
     proc = subprocess.run(
-        [str(JYTHON), "-c", _JAVA_MALCEV_SCRIPT],
+        [str(launcher), "-c", _JAVA_MALCEV_SCRIPT],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
@@ -586,8 +576,9 @@ class TestUniverseBoolInt:
             A.eval("id", 1)
         with pytest.raises(ValueError, match="not in the universe"):
             A.eval("id", False)
-        with pytest.raises(ValueError, match="mix bool"):
-            ua.Algebra([0, True], {"id": [0, True]})
+        B = ua.Algebra([0, True], {"id": [0, True]})
+        assert B.eval("id", True) is True
+        assert type(B.eval("id", 0)) is int
 
     def test_colliding_bool_and_int_labels_rejected(self):
         with pytest.raises(ValueError, match="mix bool"):

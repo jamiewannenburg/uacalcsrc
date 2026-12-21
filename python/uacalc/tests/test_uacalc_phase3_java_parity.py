@@ -10,10 +10,11 @@ from typing import Any
 
 import pytest
 
+from live_jython import missing_dependency, require_jython
+
 import uacalc as ua
 from uacalc.lat import Congruence
 
-pytest.importorskip("uacalc_lib")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGEBRAS = REPO_ROOT / "resources" / "algebras"
@@ -31,39 +32,14 @@ PHASE3_ALGEBRAS = (
 )
 
 
-def _jython_exe() -> Path | None:
-    env = os.environ.get("JYTHON")
-    if env:
-        candidate = Path(env)
-        if candidate.is_file():
-            return candidate
-    for candidate in (
-        Path.home() / "jython" / "bin" / "jython",
-        Path.home() / "jython" / "bin" / "jython.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Jython" / "bin" / "jython.exe",
-    ):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def _jython_available() -> bool:
-    return _jython_exe() is not None and JYTHON_JAR.is_file()
-
-
-def _require_jython() -> None:
-    if not _jython_available():
-        pytest.skip("Jython or jars/uacalc.jar not available")
-
-
 def _run_jython(script: str, *, timeout: int = 180, env_extra: dict[str, str] | None = None) -> str:
-    _require_jython()
+    launcher = require_jython(JYTHON_JAR)
     env = os.environ.copy()
     env["CLASSPATH"] = str(JYTHON_JAR)
     if env_extra:
         env.update(env_extra)
     proc = subprocess.run(
-        [str(_jython_exe()), "-c", script],
+        [str(launcher), "-c", script],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
@@ -82,7 +58,7 @@ def _run_jython(script: str, *, timeout: int = 180, env_extra: dict[str, str] | 
 def _load(name: str) -> ua.Algebra:
     path = ALGEBRAS / name
     if not path.is_file():
-        pytest.skip(f"missing algebra fixture {path}")
+        missing_dependency(f"missing algebra fixture {path}")
     return ua.load(path)
 
 

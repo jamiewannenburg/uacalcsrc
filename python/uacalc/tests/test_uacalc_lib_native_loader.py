@@ -250,6 +250,19 @@ class TestExtensionCandidates:
 
 
 class TestModuleNamespace:
+    def test_inspecting_loader_twice_preserves_live_extension(self):
+        import sys
+        import uacalc_lib
+
+        original_type = uacalc_lib.alg.BasicAlgebra
+        original_file = uacalc_lib.__file__
+        first = _loader_module()
+        second = _loader_module()
+        assert sys.modules.get(first.__name__) is not uacalc_lib
+        assert sys.modules.get(second.__name__) is not uacalc_lib
+        assert uacalc_lib.__file__ == original_file
+        assert uacalc_lib.alg.BasicAlgebra is original_type
+
     _LOADER_LEAKS = frozenset(
         {
             "name",

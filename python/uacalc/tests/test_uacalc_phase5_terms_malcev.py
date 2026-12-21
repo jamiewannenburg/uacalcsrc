@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from live_jython import require_jython
+
 import uacalc as ua
 import uacalc_lib
 from uacalc.errors import MemoryLimitError
@@ -17,7 +19,6 @@ pytest.importorskip("uacalc_lib")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGEBRAS = REPO_ROOT / "resources" / "algebras"
-JYTHON = Path.home() / "jython" / "bin" / "jython"
 JYTHON_JAR = REPO_ROOT / "jars" / "uacalc.jar"
 
 
@@ -40,17 +41,12 @@ def _terms_str(terms: list[ua.Term] | None) -> list[str] | None:
     return [_term_str(t) or "" for t in terms]
 
 
-def _jython_available() -> bool:
-    return JYTHON.is_file() and JYTHON_JAR.is_file()
-
-
 def _run_jython(script: str) -> str:
-    if not _jython_available():
-        pytest.skip("Jython or jars/uacalc.jar not available")
+    launcher = require_jython(JYTHON_JAR)
     env = os.environ.copy()
     env["CLASSPATH"] = str(JYTHON_JAR)
     proc = subprocess.run(
-        [str(JYTHON), "-c", script],
+        [str(launcher), "-c", script],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,

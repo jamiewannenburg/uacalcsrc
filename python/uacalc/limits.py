@@ -16,7 +16,7 @@ import math
 import numbers
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from types import ModuleType
 from typing import Any
 
@@ -205,11 +205,12 @@ def call_limits(
     memory_mb: Any = _UNSET,
     max_size: Any = _UNSET,
 ) -> Iterator[None]:
-    """Apply per-call limits, or inherit the current thread limits when omitted."""
-    if timeout is _UNSET and memory_mb is _UNSET and max_size is _UNSET:
-        yield
-        return
-    with limits(timeout=timeout, memory_mb=memory_mb, max_size=max_size):
+    """Apply overrides before starting a fresh budget, shared by nested calls."""
+    inherit = timeout is _UNSET and memory_mb is _UNSET and max_size is _UNSET
+    overrides = nullcontext() if inherit else limits(
+        timeout=timeout, memory_mb=memory_mb, max_size=max_size
+    )
+    with overrides, get_lib().ComputationScope():
         yield
 
 
