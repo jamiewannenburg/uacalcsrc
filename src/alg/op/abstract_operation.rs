@@ -196,32 +196,11 @@ pub trait AbstractOperation: Operation {
     }
     
     /// Default implementation of is_totally_symmetric().
-    fn default_is_totally_symmetric(&self) -> Result<bool, String> {
-        let arity = self.get_symbol().arity() as usize;
-        let set_size = self.get_algebra_size();
-        
-        if arity <= 1 {
-            return Ok(true); // Nullary and unary operations are trivially symmetric
-        }
-        
-        // For simplicity, we'll check a few key permutations
-        // A full implementation would check all n! permutations
-        if arity >= 2 {
-            for args in generate_all_args(set_size, arity) {
-                let original = self.compute_value(&args)?;
-                
-                // Swap first two elements
-                let mut swapped = args.clone();
-                swapped.swap(0, 1);
-                let swapped_result = self.compute_value(&swapped)?;
-                
-                if original != swapped_result {
-                    return Ok(false);
-                }
-            }
-        }
-        
-        Ok(true)
+    fn default_is_totally_symmetric(&self) -> Result<bool, String>
+    where
+        Self: Sized,
+    {
+        crate::alg::op::operations::is_totally_symmetric_for(self)
     }
     
     /// Default implementation of is_maltsev().

@@ -376,6 +376,11 @@ impl<'a, T: Clone + PartialEq> ListIncrementorImpl<'a, T> {
             lst,
         }
     }
+
+    /// Snapshot of the list after the most recent ``increment`` (Java ``argx``).
+    pub fn current(&self) -> Vec<T> {
+        self.lst.clone()
+    }
     
     fn swap(&mut self, k: usize) {
         self.lst.swap(k, k + 1);

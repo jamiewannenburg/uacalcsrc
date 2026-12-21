@@ -671,6 +671,61 @@ mod tests {
         assert_eq!(algebras[1].cardinality(), 3);
     }
 
+    fn minimal_binary_op_xml(alg_name: &str, desc_xml: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?>
+<algebra>
+  <basicAlgebra>
+    <algName>{alg_name}</algName>
+    {desc_xml}
+    <cardinality>2</cardinality>
+    <operations>
+      <op>
+        <opSymbol>
+          <opName>f</opName>
+          <arity>2</arity>
+        </opSymbol>
+        <opTable>
+          <intArray>
+            <row r="[0]">0,0</row>
+            <row r="[1]">0,1</row>
+          </intArray>
+        </opTable>
+      </op>
+    </operations>
+  </basicAlgebra>
+</algebra>"#
+        )
+    }
+
+    #[test]
+    fn test_algebra_reader_description_metadata() {
+        let no_desc = minimal_binary_op_xml("nodesc", "");
+        let reader = AlgebraReader::new_from_stream(no_desc.as_bytes().to_vec()).unwrap();
+        let alg = reader.read_algebra_from_stream().unwrap();
+        assert_eq!(alg.description(), None);
+
+        let empty_desc = minimal_binary_op_xml("emptydesc", "<desc></desc>");
+        let reader = AlgebraReader::new_from_stream(empty_desc.as_bytes().to_vec()).unwrap();
+        let alg = reader.read_algebra_from_stream().unwrap();
+        assert_eq!(alg.description().map(str::to_string), Some(String::new()));
+
+        let ws_desc = minimal_binary_op_xml("wsdesc", "<desc>   </desc>");
+        let reader = AlgebraReader::new_from_stream(ws_desc.as_bytes().to_vec()).unwrap();
+        let alg = reader.read_algebra_from_stream().unwrap();
+        assert_eq!(alg.description().map(str::to_string), Some(String::new()));
+
+        let uni = minimal_binary_op_xml("uni", "<desc>алгебра café</desc>");
+        let reader = AlgebraReader::new_from_stream(uni.as_bytes().to_vec()).unwrap();
+        let alg = reader.read_algebra_from_stream().unwrap();
+        assert_eq!(alg.description(), Some("алгебра café"));
+
+        let escaped = minimal_binary_op_xml("esc", "<desc>A &amp; B &lt;C&gt;</desc>");
+        let reader = AlgebraReader::new_from_stream(escaped.as_bytes().to_vec()).unwrap();
+        let alg = reader.read_algebra_from_stream().unwrap();
+        assert_eq!(alg.description(), Some("A & B <C>"));
+    }
+
     #[test]
     fn test_free_algebra_reader_rebuilds_f1_not_generating_algebra() {
         // Java AlgebraReader returns nested C2. We rebuild F(1), whose + table

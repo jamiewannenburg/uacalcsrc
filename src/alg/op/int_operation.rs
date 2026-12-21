@@ -301,30 +301,7 @@ impl Operation for IntOperation {
     }
 
     fn is_totally_symmetric(&self) -> Result<bool, String> {
-        if self.arity() <= 1 {
-            return Ok(true); // Nullary and unary operations are trivially symmetric
-        }
-        
-        // For simplicity, we'll check a few key permutations
-        let arity = self.arity() as usize;
-        
-        // Check if swapping first two arguments gives the same result
-        if arity >= 2 {
-            for args in generate_all_args(self.set_size, arity) {
-                let original = self.int_value_at(&args)?;
-                
-                // Swap first two elements
-                let mut swapped = args.clone();
-                swapped.swap(0, 1);
-                let swapped_result = self.int_value_at(&swapped)?;
-                
-                if original != swapped_result {
-                    return Ok(false);
-                }
-            }
-        }
-        
-        Ok(true)
+        crate::alg::op::operations::is_totally_symmetric_for(self)
     }
     
     fn is_maltsev(&self) -> Result<bool, String> {

@@ -187,8 +187,9 @@ class TestAbstractOperation(unittest.TestCase):
         self.assertEqual(op.get_set_size(), 4)
         self.assertEqual(op.int_value_at([]), 1)
         
-        # Test properties
-        self.assertTrue(op.is_totally_symmetric())  # Nullary operations are trivially symmetric
+        # Test properties (Java Operations.isTotallySymmetric throws on arity 0)
+        with self.assertRaises(ValueError):
+            op.is_totally_symmetric()
         self.assertTrue(op.is_total())
     
     def test_ternary_maltsev_operation(self):
