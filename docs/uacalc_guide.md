@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert loaded.eval("xor", 1, 1) == 0
 ```
 
-Integer universes are stored as ordinary `.ua` XML. Custom labels (strings, booleans, finite floats, `None`, and nested tuples of those) are saved in a `uacalc-labels` processing instruction and restored by `ua.load`.
+Only the default `0 .. n-1` `int` universe is stored as plain `.ua` XML. Custom labels (including non-default integers, strings, booleans, finite floats, `None`, and nested tuples of those) are saved in a `uacalc-labels` processing instruction and restored by `ua.load`.
 
 From a source checkout you can also load the bundled fixtures, for example `ua.load("resources/algebras/n5.ua")`.
 
