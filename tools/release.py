@@ -63,10 +63,17 @@ def read_version() -> str:
     return version
 
 
-def update_file_version(file_path: Path, version: str, config: dict) -> Tuple[bool, Optional[str]]:
+def update_file_version(
+    file_path: Path,
+    version: str,
+    config: dict,
+    *,
+    write: bool = True,
+) -> Tuple[bool, Optional[str]]:
     """
     Update version in a file.
-    Returns (changed, error_message)
+    Returns (changed, error_message). When write is false, report drift without
+    modifying the file (--check).
     """
     if not file_path.exists():
         return False, f"File not found: {file_path}"
@@ -84,6 +91,9 @@ def update_file_version(file_path: Path, version: str, config: dict) -> Tuple[bo
     if current_version == version:
         return False, None  # Already up to date
     
+    if not write:
+        return True, None
+
     # Replace version
     new_content = re.sub(pattern, replacement, content, flags=re.MULTILINE)
     file_path.write_text(new_content)
@@ -107,7 +117,9 @@ def sync_versions(check_only: bool = False) -> int:
     
     for rel_path, config in VERSION_FILES.items():
         file_path = ROOT / rel_path
-        changed, error = update_file_version(file_path, version, config)
+        changed, error = update_file_version(
+            file_path, version, config, write=not check_only
+        )
         
         if error:
             errors.append(f"{rel_path}: {error}")
