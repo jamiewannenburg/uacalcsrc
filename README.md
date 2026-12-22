@@ -65,16 +65,16 @@ Full narrative, examples, and design notes: **[`docs/uacalc_guide.md`](docs/uaca
 
 ## Installation
 
-Pre-built wheels are available for installation without compilation from [GitHub Releases](https://github.com/jamiewannenburg/uacalcsrc/releases).
+Pre-built wheels are published to [GitHub Releases](https://github.com/jamiewannenburg/uacalcsrc/releases) by `.github/workflows/build-wheels.yml` when a `v*` tag is created.
 
 ```bash
-# Install from GitHub Release (pick the wheel for your platform and Python version)
-pip install https://github.com/jamiewannenburg/uacalcsrc/releases/download/v0.1.1/uacalc-0.1.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+# CPython 3.12 on Linux x86_64. Swap the tag, ABI, and platform tag for your machine.
+pip install https://github.com/jamiewannenburg/uacalcsrc/releases/download/v0.2.0/uacalc-0.2.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ```
 
-**Note**: Replace the version tag and wheel filename as needed. Available wheels support:
-- **Linux**: x86_64 and aarch64 (manylinux2014)
-- **macOS**: x86_64 and arm64 (universal2)
+**Published platforms** (Python 3.11–3.14):
+- **Linux**: x86_64 (manylinux2014). Linux aarch64 wheels are not published; build from source on that platform.
+- **macOS**: universal2 (x86_64 and arm64)
 - **Windows**: x86_64
 
 For development or if no pre-built wheel is available for your platform, see the [Quick Start](#quick-start) section below.

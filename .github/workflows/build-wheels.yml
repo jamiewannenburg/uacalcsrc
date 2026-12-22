@@ -148,6 +148,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Set up Python ${{ matrix.python-version }}
+        id: setup-python
         uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
@@ -237,9 +238,6 @@ jobs:
             exit 1
           fi
           
-          # Install wheel package for unpacking/repacking
-          pip install wheel
-          
           # Extract both wheels
           echo "Extracting x86_64 wheel: $X86_64_WHL"
           python -m zipfile -e "$X86_64_WHL" temp_x86_64/extracted
@@ -285,18 +283,23 @@ jobs:
           UNIVERSAL_WHL=$(cat universal_whl_name.txt)
           rm -f universal_whl_name.txt
           
-          # Repack the wheel
-          cd temp_universal
-          python -m zipfile -c "../dist/$UNIVERSAL_WHL" *
-          cd ..
+          # lipo and the WHEEL tag edit change file bytes. Recompute RECORD
+          # (sha256, unpadded base64url, sizes) before packing so the wheel
+          # matches PEP 427.
+          python tools/wheel_record.py pack temp_universal "dist/$UNIVERSAL_WHL"
+          python tools/wheel_record.py check "dist/$UNIVERSAL_WHL"
           
           # Cleanup
           rm -rf temp_x86_64 temp_arm64 temp_universal
 
       - name: Build wheel (Windows x86_64)
         if: matrix.os == 'windows-latest'
+        env:
+          # actions/setup-python does not provide python3.X.exe on Windows.
+          PYTHON_INTERPRETER: ${{ steps.setup-python.outputs.python-path }}
+        shell: pwsh
         run: |
-          maturin build --release --out dist --interpreter python${{ matrix.python-version }} --target ${{ matrix.target }}
+          maturin build --release --out dist --interpreter "$env:PYTHON_INTERPRETER" --target "${{ matrix.target }}"
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v5
